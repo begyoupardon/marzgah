@@ -4,13 +4,13 @@ import { eq } from 'drizzle-orm'
 import { callAs, setupRouterTest } from '../../../test/helpers/orpc'
 import { FakeBackend } from '../../../test/fakes/backend'
 import { makeReseller, makeUser } from '../../../test/helpers/factories'
-import { BackendError } from '#/lib/backends/types'
+import { BackendError, type VpnBackend } from '#/lib/backends/types'
 import { resetBackends, setBackend } from '#/lib/backends/registry'
 import { auditLogs, billingEvents, vpnUsers } from '#/db/schema'
 import { gbToBytes } from '#/lib/vpn-plans'
 
 const db = await setupRouterTest()
-const fake = new FakeBackend()
+const fake: FakeBackend & Pick<VpnBackend, 'reapplyUser'> = new FakeBackend()
 setBackend('marzban', fake)
 afterAll(() => resetBackends())
 
@@ -354,6 +354,53 @@ it('retries cleanup when create fails after the remote account exists', async ()
     .from(billingEvents)
     .where(eq(billingEvents.marzbanUsername, 'fk_orphan'))
   expect(bill).toBeUndefined()
+})
+
+it('retries registration after a create without deleting, revoking, or billing again', async () => {
+  const owner = await makeReseller(db, { usernameSuffix: 'reg' })
+  const reapplied: string[] = []
+  fake.reapplyUser = async (username) => {
+    reapplied.push(username)
+    if (reapplied.length === 1)
+      throw new BackendError('Marzban unavailable', 'UNAVAILABLE', 503)
+  }
+  try {
+    const username = 'reg_registration_retry'
+    const created = await callAs(
+      vpn.createVpnUser,
+      { username: 'registration_retry', dataLimitBytes: GB, durationDays: 30 },
+      owner.id,
+    )
+    expect(created?.subscriptionUrl).toBeTruthy()
+    const originalLink = (await fake.getUser(username)).subscriptionUrl
+    const [pending] = await db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.action, 'vpn_user.pending_registration'))
+    expect(pending.vpnUsername).toBe(username)
+    await db
+      .update(auditLogs)
+      .set({ createdAt: new Date(Date.now() - 31_000) })
+      .where(eq(auditLogs.id, pending.id))
+
+    const { hasPendingVpnOperation, repairVpnOperations } =
+      await import('#/lib/vpn-operations')
+    expect(await hasPendingVpnOperation(username)).toBe(false)
+    await Promise.all([repairVpnOperations(), repairVpnOperations()])
+
+    expect(reapplied).toEqual([username, username])
+    expect((await fake.getUser(username)).subscriptionUrl).toBe(originalLink)
+    expect((await mirror(username))?.subscriptionUrl).toBe(
+      created?.subscriptionUrl,
+    )
+    const bills = await db
+      .select({ id: billingEvents.id })
+      .from(billingEvents)
+      .where(eq(billingEvents.marzbanUsername, username))
+    expect(bills).toEqual([{ id: pending.id }])
+  } finally {
+    fake.reapplyUser = undefined
+  }
 })
 
 it('never deletes a remote account when create ownership is uncertain', async () => {

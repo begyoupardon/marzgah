@@ -49,6 +49,33 @@ it('attaches inbound tags when creating, so the subscription is not empty', asyn
   expect(server.raw('fresh_user')?.inbounds).toEqual({ vless: ['VLESS TCP'] })
 })
 
+it('reapplies Xray registration without resending credentials or account settings', async () => {
+  server.seed({
+    username: 'fresh_user',
+    proxies: { vless: { id: 'existing-id' } },
+    inbounds: { vless: ['VLESS TCP'] },
+    links: ['vless://x'],
+    used_traffic: 100,
+    data_limit: 500,
+    expire: 2_000_000_000,
+  })
+  const before = await marzban.getUser('fresh_user')
+  const writes: unknown[] = []
+  globalThis.fetch = ((input, init) => {
+    if (
+      init?.method === 'PUT' &&
+      String(input).endsWith('/api/user/fresh_user')
+    )
+      writes.push(JSON.parse(String(init.body)))
+    return server.fetch(input, init)
+  }) as typeof fetch
+
+  await backend.reapplyUser!('fresh_user')
+
+  expect(writes).toEqual([{}])
+  expect(await marzban.getUser('fresh_user')).toEqual(before)
+})
+
 it('changes passwords only on password-based protocols', async () => {
   server.seed({
     username: 'vless_only',

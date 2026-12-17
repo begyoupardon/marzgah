@@ -50,6 +50,7 @@ vi.mock('#/lib/vpn-operations', () => ({
   beginVpnOperation: async () => 'operation',
   finishVpnOperation: async () => {},
   hasPendingVpnOperation: async () => false,
+  markVpnRegistrationPending: async () => {},
   markVpnUserCreated: async () => {},
 }))
 const {

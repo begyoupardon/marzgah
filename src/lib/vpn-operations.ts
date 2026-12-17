@@ -1,7 +1,12 @@
-import { and, asc, eq, inArray, lt } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, lt } from 'drizzle-orm'
 
 import { db } from '#/db'
-import { auditLogs, billingEvents, resellerProfiles } from '#/db/schema'
+import {
+  auditLogs,
+  billingEvents,
+  resellerProfiles,
+  vpnUsers,
+} from '#/db/schema'
 import { getBackend } from '#/lib/backends/registry'
 import { BackendError } from '#/lib/backends/types'
 import { insertBillingEvent } from '#/lib/ledger'
@@ -18,6 +23,8 @@ const pendingActions = [
   'vpn_user.pending_renew',
   'vpn_user.pending_extra_gb',
 ]
+const pendingRegistration = 'vpn_user.pending_registration'
+const recoverableActions = [...pendingActions, pendingRegistration]
 
 type CreateOperation = { kind: 'create'; backend: string }
 type RenewOperation = {
@@ -100,6 +107,18 @@ export async function markVpnUserCreated(id: string) {
     .where(eq(auditLogs.id, id))
 }
 
+export async function markVpnRegistrationPending(id: string) {
+  await db
+    .update(auditLogs)
+    .set({ action: pendingRegistration })
+    .where(
+      and(
+        eq(auditLogs.id, id),
+        eq(auditLogs.action, 'vpn_user.pending_create_cleanup'),
+      ),
+    )
+}
+
 /** Give up after this many failed recovery runs so one bad row cannot block the batch. */
 const MAX_REPAIR_ATTEMPTS = 5
 async function recordFailure(row: typeof auditLogs.$inferSelect) {
@@ -143,7 +162,7 @@ async function repair(row: typeof auditLogs.$inferSelect) {
       .from(billingEvents)
       .where(eq(billingEvents.marzbanUsername, username))
       .limit(1)
-    if (!bill) {
+    if (!bill && row.action !== pendingRegistration) {
       try {
         await backend.deleteUser(username)
       } catch (error) {
@@ -151,6 +170,23 @@ async function repair(row: typeof auditLogs.$inferSelect) {
           throw error
       }
       await softRemoveMirroredVpnUser(username, { reason: 'create_recovery' })
+    } else if (bill && backend.reapplyUser) {
+      // Only the charge for this create makes its registration safe to retry.
+      const [account] = await db
+        .select({ id: vpnUsers.id })
+        .from(billingEvents)
+        .innerJoin(vpnUsers, eq(vpnUsers.id, billingEvents.vpnUserId))
+        .where(
+          and(
+            eq(billingEvents.id, row.id),
+            eq(vpnUsers.marzbanUsername, username),
+            eq(vpnUsers.backend, operation.backend),
+            eq(vpnUsers.status, 'active'),
+            isNull(vpnUsers.removedAt),
+          ),
+        )
+        .limit(1)
+      if (account) await backend.reapplyUser(username)
     }
   } else if (operation.kind === 'extra_gb') {
     const remote = await backend.getUser(username)
@@ -215,7 +251,7 @@ export async function repairVpnOperations() {
     .from(auditLogs)
     .where(
       and(
-        inArray(auditLogs.action, pendingActions),
+        inArray(auditLogs.action, recoverableActions),
         lt(auditLogs.createdAt, new Date(Date.now() - 30_000)),
       ),
     )
@@ -223,10 +259,27 @@ export async function repairVpnOperations() {
     .limit(50)
   for (const row of rows) {
     try {
-      await withKeyedLock(row.resellerId!, () => repair(row))
+      await withKeyedLock(row.resellerId!, async () => {
+        const [current] = await db
+          .select()
+          .from(auditLogs)
+          .where(
+            and(
+              eq(auditLogs.id, row.id),
+              inArray(auditLogs.action, recoverableActions),
+            ),
+          )
+          .limit(1)
+        if (!current) return
+        try {
+          await repair(current)
+        } catch (error) {
+          console.error('VPN operation recovery failed', current.id, error)
+          await recordFailure(current).catch(() => {})
+        }
+      })
     } catch (error) {
       console.error('VPN operation recovery failed', row.id, error)
-      await recordFailure(row).catch(() => {})
     }
   }
   return rows.length

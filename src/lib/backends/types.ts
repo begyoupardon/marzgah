@@ -134,6 +134,8 @@ export interface VpnBackend {
     params?: ListUsersParams,
   ) => Promise<{ users: BackendUser[]; total: number }>
   createUser: (input: CreateUserInput) => Promise<BackendUser>
+  /** Request that the provider reapply a user's existing runtime registration. */
+  reapplyUser?: (username: string) => Promise<void>
   updateUser: (username: string, patch: UpdateUserInput) => Promise<BackendUser>
   deleteUser: (username: string) => Promise<void>
   resetUsage: (username: string) => Promise<BackendUser>

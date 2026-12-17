@@ -189,6 +189,13 @@ export function createMarzbanBackend(): VpnBackend {
       })
     },
 
+    reapplyUser(username) {
+      return guard(async () => {
+        // Marzban schedules an Xray update on PUT even with no field changes.
+        await marzban.modifyUser(username, {})
+      })
+    },
+
     updateUser(username, patch) {
       return guard(async () => {
         let proxies: Record<string, unknown> | undefined

@@ -23,6 +23,7 @@ import {
   beginVpnOperation,
   finishVpnOperation,
   hasPendingVpnOperation,
+  markVpnRegistrationPending,
   markVpnUserCreated,
 } from '#/lib/vpn-operations'
 import { labelCondition, parseLabels, viewCondition } from '#/lib/user-filters'
@@ -382,8 +383,9 @@ export const createVpnUser = authed
       })
 
       let created
+      const backend = getBackend()
       try {
-        created = await getBackend().createUser({
+        created = await backend.createUser({
           username: fullUsername,
           protocols: input.proxies,
           ...(preparedAccess ? { inbounds: preparedAccess.effective } : {}),
@@ -498,7 +500,17 @@ export const createVpnUser = authed
         })
       }
 
-      await finishVpnOperation(operationId)
+      try {
+        await backend.reapplyUser?.(created.username)
+        await finishVpnOperation(operationId)
+      } catch {
+        // The create and charge succeeded. Recovery can retry the runtime
+        // registration using the existing operation and billing event.
+        await markVpnRegistrationPending(operationId).catch(() => {
+          console.error('Could not update VPN operation state', operationId)
+        })
+        console.warn('VPN registration retry pending', operationId)
+      }
 
       await writeAuditLog({
         actorUserId: context.user.id,
