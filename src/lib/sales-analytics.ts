@@ -64,15 +64,25 @@ export const typeChartConfig = {
 } satisfies ChartConfig
 
 export const resellerChartConfig = {
-  outstanding: {
+  unclaimed: {
     label: 'بدهی',
     color: 'var(--chart-5)',
+  },
+  claimed: {
+    label: 'ادعای پرداخت',
+    color: 'var(--chart-4)',
   },
   settled: {
     label: 'تسویه',
     color: 'var(--chart-2)',
   },
 } satisfies ChartConfig
+
+export function summarizeDailyTrend(daily: number[]) {
+  const total = daily.reduce((sum, amount) => sum + amount, 0)
+  const average = daily.length > 0 ? Math.round(total / daily.length) : 0
+  return { total, average }
+}
 
 export function eventTypeLabel(type: BillingEvent['type']) {
   if (type === 'create') return 'ایجاد'

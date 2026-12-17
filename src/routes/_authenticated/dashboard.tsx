@@ -20,8 +20,6 @@ export const Route = createFileRoute('/_authenticated/dashboard')({
 const authRoute = getRouteApi('/_authenticated')
 
 function DashboardPage() {
-  const { t } = useI18n()
-
   const { session } = authRoute.useRouteContext()
   const queryClient = useQueryClient()
   const { data, isLoading, isFetching, error, refetch } = useQuery(
@@ -43,7 +41,7 @@ function DashboardPage() {
       }}
     >
       {error ? (
-        <QueryErrorState error={t(error)} onRetry={() => void refetch()} />
+        <QueryErrorState error={error} onRetry={() => void refetch()} />
       ) : null}
       <RenewalInbox />
     </DashboardOverview>
@@ -65,7 +63,13 @@ function RenewalInbox() {
       }),
       queryClient.invalidateQueries({ queryKey: orpc.vpnUsers.list.key() }),
       queryClient.invalidateQueries({ queryKey: orpc.billing.mySummary.key() }),
+      queryClient.invalidateQueries({
+        queryKey: orpc.billing.adminSummary.key(),
+      }),
       queryClient.invalidateQueries({ queryKey: orpc.wallet.mine.key() }),
+      queryClient.invalidateQueries({
+        queryKey: orpc.wallet.forReseller.key(),
+      }),
       queryClient.invalidateQueries({ queryKey: orpc.dashboard.key() }),
     ])
   const approve = useMutation({

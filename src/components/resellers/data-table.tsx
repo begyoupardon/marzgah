@@ -99,6 +99,7 @@ export function ResellersDataTable({
     features,
     data,
     columns: columns as ColumnDef<DataTableFeatures, ResellerRow>[],
+    autoResetPageIndex: false,
     state: {
       sorting,
       columnFilters,
@@ -124,6 +125,7 @@ export function ResellersDataTable({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <Input
+          aria-label={t('جستجو نام، ایمیل یا پسوند…')}
           placeholder={t('جستجو نام، ایمیل یا پسوند…')}
           value={searchValue}
           onChange={(event) => {
@@ -241,7 +243,10 @@ export function ResellersDataTable({
                 if (value) table.setPageSize(Number(value))
               }}
             >
-              <SelectTrigger className="h-8 w-[4.5rem]">
+              <SelectTrigger
+                aria-label={t('در هر صفحه')}
+                className="h-8 w-[4.5rem]"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent side="top">

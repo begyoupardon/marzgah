@@ -30,6 +30,7 @@ import {
 } from '#/components/ui/sidebar'
 import { toast } from '#/components/ui/toast'
 import { authClient } from '#/lib/auth-client'
+import { localizePath } from '#/lib/i18n/core'
 
 function initials(name: string, email: string) {
   const source = name.trim() || email.trim()
@@ -64,7 +65,7 @@ export function NavUser({
     try {
       const result = await authClient.signOut()
       if (result.error) throw result.error
-      window.location.assign('/login')
+      window.location.assign(localizePath('/login', locale))
     } catch (error) {
       toast.add({
         type: 'error',

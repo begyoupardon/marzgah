@@ -33,6 +33,11 @@ const LocaleContext = createContext({
   setLocale: (_locale: Locale) => {},
 })
 
+function persistLocaleCookie(next: Locale) {
+  if (typeof document === 'undefined') return
+  document.cookie = `${LOCALE_COOKIE}=${next}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`
+}
+
 export function LocaleProvider({
   initialLocale = 'fa',
   children,
@@ -48,6 +53,10 @@ export function LocaleProvider({
   useEffect(() => {
     document.documentElement.lang = locale
     document.documentElement.dir = directionFor(locale)
+    const fromUrl = extractLocaleFromPath(location.pathname)
+    if (fromUrl) {
+      persistLocaleCookie(fromUrl)
+    }
     const t = createTranslator(locale)
     const cleanPath = deLocalizePath(location.pathname)
     document.title = cleanPath.startsWith('/s/')
@@ -59,6 +68,7 @@ export function LocaleProvider({
     const onPopState = () => {
       const fromPath = extractLocaleFromPath(location.pathname) ?? 'fa'
       if (fromPath !== locale) {
+        persistLocaleCookie(fromPath)
         setLocaleState(fromPath)
       }
     }
@@ -70,7 +80,7 @@ export function LocaleProvider({
     () => ({
       ...createLocaleValue(locale),
       setLocale(next: Locale) {
-        document.cookie = `${LOCALE_COOKIE}=${next}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`
+        persistLocaleCookie(next)
         document.documentElement.lang = next
         document.documentElement.dir = directionFor(next)
 

@@ -28,6 +28,7 @@ import {
 } from '#/components/ui/alert-dialog'
 import { Badge } from '#/components/ui/badge'
 import { Button } from '#/components/ui/button'
+import { Skeleton } from '#/components/ui/skeleton'
 import {
   Popover,
   PopoverContent,
@@ -106,6 +107,7 @@ const ACTION_COPY: Record<
 export function VpnUsersList({
   users,
   loading,
+  filtered = false,
   busy,
   onManage,
   onContact,
@@ -114,6 +116,7 @@ export function VpnUsersList({
 }: {
   users: VpnUserRow[]
   loading?: boolean
+  filtered?: boolean
   busy?: boolean
   onManage: (user: VpnUserRow) => void
   onContact?: (user: VpnUserRow) => void
@@ -154,21 +157,32 @@ export function VpnUsersList({
   return (
     <>
       <div className="grid gap-3 md:hidden">
-        {users.map((user) => (
-          <VpnUserCard
-            key={user.id}
-            user={user}
-            busy={busy}
-            onManage={() => onManage(user)}
-            onContact={onContact ? () => onContact(user) : undefined}
-            onShare={() => openShare(user)}
-            onAction={(type) => requestAction(type, user)}
-            allowArchive={allowArchive}
-          />
-        ))}
-        {!loading && users.length === 0 ? (
-          <EmptyState className="rounded-2xl border border-dashed p-10" />
-        ) : null}
+        {loading && users.length === 0 ? (
+          Array.from({ length: 3 }).map((_, idx) => (
+            <Skeleton key={idx} className="h-36 w-full rounded-2xl" />
+          ))
+        ) : (
+          <>
+            {users.map((user) => (
+              <VpnUserCard
+                key={user.id}
+                user={user}
+                busy={busy}
+                onManage={() => onManage(user)}
+                onContact={onContact ? () => onContact(user) : undefined}
+                onShare={() => openShare(user)}
+                onAction={(type) => requestAction(type, user)}
+                allowArchive={allowArchive}
+              />
+            ))}
+            {!loading && users.length === 0 ? (
+              <EmptyState
+                filtered={filtered}
+                className="rounded-2xl border border-dashed p-10"
+              />
+            ) : null}
+          </>
+        )}
       </div>
 
       <div className="hidden md:block">
@@ -185,16 +199,26 @@ export function VpnUsersList({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {users.map((user) => (
-                  <TableRow key={user.id} className="group">
-                    <TableCell>
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        <span
-                          className="truncate font-mono text-sm font-medium"
-                          dir="ltr"
-                        >
-                          {user.marzbanUsername}
-                        </span>
+                {loading && users.length === 0 ? (
+                  Array.from({ length: 5 }).map((_, idx) => (
+                    <TableRow key={idx}>
+                      <TableCell colSpan={5}>
+                        <Skeleton className="h-9 w-full" />
+                      </TableCell>
+                    </TableRow>
+                  ))
+                ) : (
+                  <>
+                    {users.map((user) => (
+                      <TableRow key={user.id} className="group">
+                        <TableCell>
+                          <div className="flex min-w-0 flex-col gap-0.5">
+                            <span
+                              className="w-fit max-w-full truncate font-mono text-sm font-medium rtl:text-right"
+                              dir="ltr"
+                            >
+                              {user.marzbanUsername}
+                            </span>
                         {user.note ? (
                           <span className="max-w-56 truncate text-xs text-muted-foreground">
                             {user.note}
@@ -262,10 +286,12 @@ export function VpnUsersList({
                 {!loading && users.length === 0 ? (
                   <TableRow className="hover:bg-transparent">
                     <TableCell colSpan={5} className="h-28 text-center">
-                      <EmptyState />
+                      <EmptyState filtered={filtered} />
                     </TableCell>
                   </TableRow>
                 ) : null}
+                  </>
+                )}
               </TableBody>
             </Table>
           </div>
@@ -345,7 +371,10 @@ function VpnUserCard({
     <article className="rounded-2xl border bg-card p-4 shadow-xs">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1.5">
-          <p className="truncate font-mono text-sm font-semibold" dir="ltr">
+          <p
+            className="w-fit max-w-full truncate font-mono text-sm font-semibold rtl:text-right"
+            dir="ltr"
+          >
             {user.marzbanUsername}
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -607,7 +636,7 @@ function UsageMeter({
   limit: number | null
   dense?: boolean
 }) {
-  const { formatBytes, t } = useI18n()
+  const { formatBytes, numberLocale, t } = useI18n()
 
   const ratio =
     limit != null && limit > 0 ? Math.min(1, Math.max(0, used / limit)) : null
@@ -630,8 +659,8 @@ function UsageMeter({
           {formatBytes(limit === 0 ? null : limit)}
         </span>
         {percent != null ? (
-          <span className="text-muted-foreground">
-            {percent}
+          <span className="text-muted-foreground tabular-nums">
+            {percent.toLocaleString(numberLocale)}
             {t('٪')}
           </span>
         ) : null}
@@ -670,8 +699,14 @@ function ExpireCell({ expireAt }: { expireAt: string | null }) {
     >
       {formatDate(expireAt)}
       <span className="block text-xs text-muted-foreground">
-        {remainingDays(expireAt)?.toLocaleString(numberLocale)}{' '}
-        {t('روز باقی‌مانده')}
+        {state === 'expired' ? (
+          t('منقضی شده')
+        ) : (
+          <>
+            {remainingDays(expireAt)?.toLocaleString(numberLocale)}{' '}
+            {t('روز باقی‌مانده')}
+          </>
+        )}
       </span>
     </span>
   )
@@ -687,12 +722,20 @@ function getExpireState(expireAt: string | null) {
   return 'ok' as const
 }
 
-function EmptyState({ className }: { className?: string }) {
+function EmptyState({
+  className,
+  filtered = false,
+}: {
+  className?: string
+  filtered?: boolean
+}) {
   const { t } = useI18n()
 
   return (
     <div className={cn('text-sm text-muted-foreground', className)}>
-      {t('هنوز کاربری ثبت نشده است')}
+      {filtered
+        ? t('نتیجه‌ای با این فیلترها پیدا نشد')
+        : t('هنوز کاربری ثبت نشده است')}
     </div>
   )
 }

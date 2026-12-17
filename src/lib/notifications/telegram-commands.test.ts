@@ -69,6 +69,10 @@ it('saves an English language choice and renders subsequent bot screens in Engli
 })
 
 it('executes read commands through shared procedures and preserves reseller scoping', async () => {
+  const fake = new FakeBackend()
+  fake.seed({ username: 'owned_user' })
+  fake.seed({ username: 'private_user' })
+  setBackend('marzban', fake)
   const owner = await makeReseller(db)
   const other = await makeReseller(db)
   const own = await makeVpnUser(db, owner.id, {

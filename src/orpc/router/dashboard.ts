@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, sum, isNull } from 'drizzle-orm'
+import { and, asc, count, desc, eq, isNull, sql, sum } from 'drizzle-orm'
 import * as z from 'zod'
 
 import { db } from '#/db'
@@ -31,114 +31,78 @@ export const getDashboard = authed
       ? and(isNull(vpnUsers.removedAt), eq(vpnUsers.resellerId, resellerId))
       : isNull(vpnUsers.removedAt)
 
-    const [totals] = await db
-      .select({
-        total: count(),
-        usedTraffic: sum(vpnUsers.usedTrafficBytes),
-        dataLimit: sum(vpnUsers.dataLimitBytes),
-      })
-      .from(vpnUsers)
-      .where(whereClause)
+    const now = new Date()
+    const expiringCond = viewCondition('expiring', now)
+    const highUsageCond = viewCondition('high_usage', now)
+    const unpaidCond = viewCondition('unpaid', now)
+    const atRiskExpiring = and(whereClause, expiringCond)
 
-    const [active] = await db
-      .select({ c: count() })
-      .from(vpnUsers)
-      .where(
-        whereClause
-          ? and(whereClause, eq(vpnUsers.status, 'active'))
-          : eq(vpnUsers.status, 'active'),
-      )
-
-    const [limited] = await db
-      .select({ c: count() })
-      .from(vpnUsers)
-      .where(
-        whereClause
-          ? and(whereClause, eq(vpnUsers.status, 'limited'))
-          : eq(vpnUsers.status, 'limited'),
-      )
-
-    const [expired] = await db
-      .select({ c: count() })
-      .from(vpnUsers)
-      .where(
-        whereClause
-          ? and(whereClause, eq(vpnUsers.status, 'expired'))
-          : eq(vpnUsers.status, 'expired'),
-      )
-
-    const [disabled] = await db
-      .select({ c: count() })
-      .from(vpnUsers)
-      .where(
-        whereClause
-          ? and(whereClause, eq(vpnUsers.status, 'disabled'))
-          : eq(vpnUsers.status, 'disabled'),
-      )
-
-    const atRisk = (view: 'expiring' | 'high_usage' | 'unpaid') =>
-      whereClause ? and(whereClause, viewCondition(view)) : viewCondition(view)
-    const [expiringCount] = await db
-      .select({ c: count() })
-      .from(vpnUsers)
-      .where(atRisk('expiring'))
-    const [highUsageCount] = await db
-      .select({ c: count() })
-      .from(vpnUsers)
-      .where(atRisk('high_usage'))
-    const [unpaidCount] = await db
-      .select({ c: count() })
-      .from(vpnUsers)
-      .where(atRisk('unpaid'))
-    const expiringSoon = await db
-      .select({
-        username: vpnUsers.marzbanUsername,
-        expireAt: vpnUsers.expireAt,
-        phone: vpnUsers.contactPhone,
-        telegram: vpnUsers.contactTelegram,
-      })
-      .from(vpnUsers)
-      .where(atRisk('expiring'))
-      .orderBy(asc(vpnUsers.expireAt))
-      .limit(10)
-
-    const profile =
+    const [
+      [agg],
+      expiringSoon,
+      profile,
+      recentEvents,
+      [resellerCount],
+    ] = await Promise.all([
+      db
+        .select({
+          total: count(),
+          usedTraffic: sum(vpnUsers.usedTrafficBytes),
+          dataLimit: sum(vpnUsers.dataLimitBytes),
+          active: sql<number>`coalesce(sum(case when ${vpnUsers.status} = 'active' then 1 else 0 end), 0)`,
+          limited: sql<number>`coalesce(sum(case when ${vpnUsers.status} = 'limited' then 1 else 0 end), 0)`,
+          expired: sql<number>`coalesce(sum(case when ${vpnUsers.status} = 'expired' then 1 else 0 end), 0)`,
+          disabled: sql<number>`coalesce(sum(case when ${vpnUsers.status} = 'disabled' then 1 else 0 end), 0)`,
+          expiring: sql<number>`coalesce(sum(case when ${expiringCond} then 1 else 0 end), 0)`,
+          highUsage: sql<number>`coalesce(sum(case when ${highUsageCond} then 1 else 0 end), 0)`,
+          unpaid: sql<number>`coalesce(sum(case when ${unpaidCond} then 1 else 0 end), 0)`,
+        })
+        .from(vpnUsers)
+        .where(whereClause),
+      db
+        .select({
+          username: vpnUsers.marzbanUsername,
+          expireAt: vpnUsers.expireAt,
+          phone: vpnUsers.contactPhone,
+          telegram: vpnUsers.contactTelegram,
+        })
+        .from(vpnUsers)
+        .where(atRiskExpiring)
+        .orderBy(asc(vpnUsers.expireAt))
+        .limit(10),
       context.user.role === 'reseller'
-        ? await getResellerProfile(context.user.id)
+        ? getResellerProfile(context.user.id)
         : resellerId
-          ? await getResellerProfile(resellerId)
-          : null
-
-    const recentEvents =
+          ? getResellerProfile(resellerId)
+          : Promise.resolve(null),
       context.user.role === 'admin'
-        ? await db
+        ? db
             .select()
             .from(webhookEvents)
             .orderBy(desc(webhookEvents.createdAt))
             .limit(20)
-        : []
-
-    const [resellerCount] =
+        : Promise.resolve([]),
       context.user.role === 'admin'
-        ? await db.select({ c: count() }).from(resellerProfiles)
-        : [{ c: 0 }]
+        ? db.select({ c: count() }).from(resellerProfiles)
+        : Promise.resolve([{ c: 0 }]),
+    ])
 
     return {
       user: context.user,
       stats: {
-        totalUsers: Number(totals?.total ?? 0),
-        activeUsers: Number(active?.c ?? 0),
-        limitedUsers: Number(limited?.c ?? 0),
-        expiredUsers: Number(expired?.c ?? 0),
-        disabledUsers: Number(disabled?.c ?? 0),
-        usedTrafficBytes: Number(totals?.usedTraffic ?? 0),
-        dataLimitBytes: Number(totals?.dataLimit ?? 0),
+        totalUsers: Number(agg?.total ?? 0),
+        activeUsers: Number(agg?.active ?? 0),
+        limitedUsers: Number(agg?.limited ?? 0),
+        expiredUsers: Number(agg?.expired ?? 0),
+        disabledUsers: Number(agg?.disabled ?? 0),
+        usedTrafficBytes: Number(agg?.usedTraffic ?? 0),
+        dataLimitBytes: Number(agg?.dataLimit ?? 0),
         resellerCount: Number(resellerCount?.c ?? 0),
       },
       atRisk: {
-        expiring: Number(expiringCount?.c ?? 0),
-        highUsage: Number(highUsageCount?.c ?? 0),
-        unpaid: Number(unpaidCount?.c ?? 0),
+        expiring: Number(agg?.expiring ?? 0),
+        highUsage: Number(agg?.highUsage ?? 0),
+        unpaid: Number(agg?.unpaid ?? 0),
         expiringSoon: expiringSoon.map((u) => ({
           ...u,
           expireAt: u.expireAt?.toISOString() ?? null,

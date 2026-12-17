@@ -60,7 +60,7 @@ export function ResponsiveFormShell({
             className="mx-auto mt-3 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/30"
             aria-hidden
           />
-          <SheetHeader className="shrink-0 gap-1 border-b px-4 py-3 text-start">
+          <SheetHeader className="shrink-0 gap-1 border-b px-4 py-3 pe-12 text-start">
             <SheetTitle>{t(title)}</SheetTitle>
             {description ? (
               <SheetDescription>{t(description)}</SheetDescription>

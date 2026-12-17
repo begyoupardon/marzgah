@@ -236,7 +236,7 @@ it('refreshes only the authorized page and matches literal underscores in userna
     .mockReturnValueOnce({ from: () => ({ where: async () => [{ c: 1 }] }) })
     .mockReturnValueOnce({ from: () => pageQuery })
     .mockReturnValueOnce({
-      from: () => ({ where: () => ({ orderBy: async () => [] }) }),
+      from: () => ({ where: () => ({ groupBy: async () => [] }) }),
     })
   mocks.refresh.mockResolvedValue({
     rows: [{ ...pageRow, usedTrafficBytes: 99 }],

@@ -7,7 +7,7 @@ export type UserView = 'expiring' | 'high_usage' | 'unpaid'
 
 const DAY = 24 * 60 * 60 * 1000
 
-function escapeLike(value: string) {
+export function escapeLike(value: string) {
   return value.replace(/[\\%_]/g, (c) => `\\${c}`)
 }
 

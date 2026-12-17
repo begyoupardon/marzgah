@@ -101,7 +101,7 @@ export const createReseller = adminOnly
     const bootstrap = getEnv().BOOTSTRAP_ADMIN_EMAIL?.toLowerCase()
     if (bootstrap && input.email.toLowerCase() === bootstrap) {
       throw new ORPCError('BAD_REQUEST', {
-        message: 'Cannot create a reseller with the bootstrap admin email',
+        message: 'امکان ساخت نماینده با ایمیل مدیر اصلی وجود ندارد',
       })
     }
 
@@ -112,7 +112,7 @@ export const createReseller = adminOnly
       .limit(1)
 
     if (suffixTaken) {
-      throw new ORPCError('BAD_REQUEST', {
+      throw new ORPCError('CONFLICT', {
         message: 'این پسوند نام کاربری قبلاً استفاده شده است',
       })
     }
@@ -158,6 +158,14 @@ export const createReseller = adminOnly
 
       return { id: created.id, email: created.email }
     } catch (error) {
+      if (
+        error instanceof Error &&
+        /already exists|email/i.test(error.message)
+      ) {
+        throw new ORPCError('CONFLICT', {
+          message: 'این ایمیل قبلاً ثبت شده است',
+        })
+      }
       throw new ORPCError('BAD_REQUEST', {
         message:
           error instanceof Error ? error.message : 'ایجاد نماینده انجام نشد',
@@ -184,7 +192,7 @@ export const updateReseller = adminOnly
       notes: z.string().nullable().optional(),
       creditLimitToman: z.number().int().min(0).nullable().optional(),
       targetBalanceToman: z.number().int().min(0).optional(),
-      /** Any non-empty string; no length/complexity rules (e.g. "1234" is ok). */
+      /** Passwords must be 12–128 characters. */
       password: z.string().min(12).max(128).optional(),
     }),
   )
@@ -220,7 +228,7 @@ export const updateReseller = adminOnly
         .limit(1)
 
       if (suffixTaken) {
-        throw new ORPCError('BAD_REQUEST', {
+        throw new ORPCError('CONFLICT', {
           message: 'این پسوند نام کاربری قبلاً استفاده شده است',
         })
       }
@@ -288,7 +296,7 @@ export const updateReseller = adminOnly
       }
     }
 
-    if (input.status) {
+    if (input.status && input.status !== profile.status) {
       const result = await withKeyedLock(input.userId, () =>
         input.status === 'disabled'
           ? suspendReseller(input.userId)

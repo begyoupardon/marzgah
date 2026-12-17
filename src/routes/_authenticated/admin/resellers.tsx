@@ -7,7 +7,7 @@ import {
   UsersRoundIcon,
   WalletIcon,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { UseFormSetError } from 'react-hook-form'
 
 import { QueryErrorState } from '#/components/query-error-state'
@@ -23,6 +23,7 @@ import type {
 } from '#/components/resellers/reseller-form-sheet'
 import { ResellerHistorySheet } from '#/components/resellers/reseller-history-sheet'
 import { Button } from '#/components/ui/button'
+import { Skeleton } from '#/components/ui/skeleton'
 import { getErrorMessage, isConflictError } from '#/lib/errors'
 
 import { toastError, toastSuccess } from '#/lib/toast'
@@ -46,7 +47,7 @@ type FormState =
   | { open: true; mode: 'edit'; reseller: ResellerFormTarget }
 
 function ResellerHubPage() {
-  const { t, formatToman } = useI18n()
+  const { t, formatToman, numberLocale } = useI18n()
 
   authRoute.useRouteContext()
   const queryClient = useQueryClient()
@@ -119,19 +120,19 @@ function ResellerHubPage() {
         closeForm()
         toastSuccess(t('نماینده با موفقیت ایجاد شد'))
       } catch (error) {
-        if (isConflictError(error)) {
-          helpers.setError('usernameSuffix', {
+        const message = t(getErrorMessage(error))
+        if (/email|ایمیل/i.test(message)) {
+          helpers.setError('email', {
             type: 'manual',
-            message: t('این پسوند نام کاربری قبلاً استفاده شده است'),
+            message: t('این ایمیل قبلاً ثبت شده است'),
           })
           return
         }
 
-        const message = t(getErrorMessage(error))
-        if (/email/i.test(message)) {
-          helpers.setError('email', {
+        if (isConflictError(error) || /suffix|پسوند/i.test(message)) {
+          helpers.setError('usernameSuffix', {
             type: 'manual',
-            message: t('این ایمیل قبلاً ثبت شده است'),
+            message: t('این پسوند نام کاربری قبلاً استفاده شده است'),
           })
           return
         }
@@ -155,9 +156,23 @@ function ResellerHubPage() {
         targetBalanceToman: values.targetBalanceToman,
       })
 
-      await queryClient.invalidateQueries({
-        queryKey: orpc.admin.listResellers.key(),
-      })
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: orpc.admin.listResellers.key(),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: orpc.wallet.forReseller.key(),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: orpc.billing.adminSummary.key(),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: orpc.billing.list.key(),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: orpc.vpnUsers.list.key(),
+        }),
+      ])
       closeForm()
       toastSuccess(t('اطلاعات نماینده به‌روزرسانی شد'))
     } catch (error) {
@@ -190,18 +205,22 @@ function ResellerHubPage() {
     0,
   )
 
-  const rows: ResellerRow[] = resellers.map((row) => ({
-    id: row.id,
-    name: row.name,
-    email: row.email,
-    status: row.status,
-    usernameSuffix: row.usernameSuffix,
-    pricePerGbToman: row.pricePerGbToman,
-    allowUnlimitedExpire: row.allowUnlimitedExpire,
-    notes: row.notes,
-    balanceToman: row.balanceToman ?? 0,
-    creditLimitToman: row.creditLimitToman,
-  }))
+  const rows: ResellerRow[] = useMemo(
+    () =>
+      resellers.map((row) => ({
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        status: row.status,
+        usernameSuffix: row.usernameSuffix,
+        pricePerGbToman: row.pricePerGbToman,
+        allowUnlimitedExpire: row.allowUnlimitedExpire,
+        notes: row.notes,
+        balanceToman: row.balanceToman ?? 0,
+        creditLimitToman: row.creditLimitToman,
+      })),
+    [resellers],
+  )
 
   return (
     <div className="space-y-6">
@@ -231,7 +250,13 @@ function ResellerHubPage() {
             </p>
             <UsersRoundIcon className="size-4 text-muted-foreground" />
           </div>
-          <p className="mt-2 text-2xl font-bold">{resellers.length}</p>
+          {listQuery.isLoading ? (
+            <Skeleton className="mt-2 h-8 w-16" />
+          ) : (
+            <p className="mt-2 text-2xl font-bold tabular-nums">
+              {resellers.length.toLocaleString(numberLocale)}
+            </p>
+          )}
         </div>
 
         <div className="rounded-xl border bg-card p-4 shadow-2xs">
@@ -241,9 +266,13 @@ function ResellerHubPage() {
             </p>
             <CheckCircle2Icon className="size-4 text-emerald-600" />
           </div>
-          <p className="mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-            {activeCount}
-          </p>
+          {listQuery.isLoading ? (
+            <Skeleton className="mt-2 h-8 w-16" />
+          ) : (
+            <p className="mt-2 text-2xl font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
+              {activeCount.toLocaleString(numberLocale)}
+            </p>
+          )}
         </div>
 
         <div className="rounded-xl border bg-card p-4 shadow-2xs">
@@ -253,9 +282,13 @@ function ResellerHubPage() {
             </p>
             <WalletIcon className="size-4 text-primary" />
           </div>
-          <p className="mt-2 text-2xl font-bold text-primary">
-            {formatToman(totalBalance)}
-          </p>
+          {listQuery.isLoading ? (
+            <Skeleton className="mt-2 h-8 w-32" />
+          ) : (
+            <p className="mt-2 text-2xl font-bold text-primary tabular-nums">
+              {formatToman(totalBalance)}
+            </p>
+          )}
         </div>
       </div>
 

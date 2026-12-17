@@ -33,9 +33,11 @@ import {
   DurationDaysField,
 } from '#/components/vpn-users/plan-fields'
 import { ResponsiveFormShell } from '#/components/vpn-users/responsive-form-shell'
+import { amountToman, billingGbFromBytes } from '#/lib/billing'
 import { getErrorMessage, isConflictError } from '#/lib/errors'
 
 import { buildVpnUsername } from '#/lib/reseller-naming'
+import { toast } from '#/components/ui/toast'
 import { toastError, toastSuccess } from '#/lib/toast'
 import {
   createVpnUserDefaults,
@@ -124,16 +126,19 @@ export function CreateVpnUserDialog({
     if (
       !activeProfile ||
       typeof dataLimitGb !== 'number' ||
-      Number.isNaN(dataLimitGb)
+      !Number.isFinite(dataLimitGb)
     ) {
       return null
     }
-    return dataLimitGb * activeProfile.pricePerGbToman
+    return amountToman(
+      billingGbFromBytes(gbToBytes(dataLimitGb)),
+      activeProfile.pricePerGbToman,
+    )
   }, [activeProfile, dataLimitGb])
 
   const expirePreview = useMemo(
-    () => expireAtFromDuration(durationDays),
-    [durationDays],
+    () => (open ? expireAtFromDuration(durationDays) : null),
+    [open, durationDays],
   )
 
   const allowUnlimited = Boolean(activeProfile?.allowUnlimitedExpire)
@@ -171,14 +176,15 @@ export function CreateVpnUserDialog({
           type: 'server',
           message: t('این نام کاربری قبلاً ثبت شده است؛ نام دیگری انتخاب کنید'),
         })
+        toast.add({
+          type: 'error',
+          title: t('نام کاربری تکراری است'),
+          description: t('یک نام کاربری دیگر وارد کنید'),
+        })
       } else {
         setError('root', { message })
+        toastError(t('ایجاد کاربر انجام نشد'), err)
       }
-
-      toastError(
-        isDuplicate ? t('نام کاربری تکراری است') : t('ایجاد کاربر انجام نشد'),
-        isDuplicate ? t('یک نام کاربری دیگر وارد کنید') : err,
-      )
     },
   })
 
@@ -305,9 +311,11 @@ export function CreateVpnUserDialog({
                   />
                 </InputGroup>
                 {fullUsernamePreview ? (
-                  <FieldDescription dir="ltr">
+                  <FieldDescription>
                     {t('نام نهایی:')}{' '}
-                    <span className="font-mono">{fullUsernamePreview}</span>
+                    <span dir="ltr" className="inline-block font-mono">
+                      {fullUsernamePreview}
+                    </span>
                   </FieldDescription>
                 ) : isAdmin && !selectedResellerId ? (
                   <FieldDescription>

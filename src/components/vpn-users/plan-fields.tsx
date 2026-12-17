@@ -31,7 +31,7 @@ export function DataLimitField<T extends FieldValues>({
   label?: string
   description?: string
 }) {
-  const { t } = useI18n()
+  const { t, numberLocale } = useI18n()
 
   return (
     <Controller
@@ -39,13 +39,15 @@ export function DataLimitField<T extends FieldValues>({
       name={name}
       render={({ field, fieldState }) => (
         <Field data-invalid={fieldState.invalid}>
-          <FieldLabel htmlFor={id}>{t(label)}</FieldLabel>
+          <FieldLabel>{t(label)}</FieldLabel>
           <FieldDescription>
             {description ? (
               t(description)
             ) : (
               <>
-                {t('الزامی — حداقل')} {MIN_DATA_LIMIT_GB} {t('گیگابایت')}
+                {t('الزامی — حداقل')}{' '}
+                {MIN_DATA_LIMIT_GB.toLocaleString(numberLocale)}{' '}
+                {t('گیگابایت')}
               </>
             )}
           </FieldDescription>
@@ -70,7 +72,7 @@ export function DataLimitField<T extends FieldValues>({
                   )}
                   onClick={() => field.onChange(gb)}
                 >
-                  {gb}
+                  {gb.toLocaleString(numberLocale)}
                   <span className="mt-0.5 block text-[10px] opacity-70">
                     {t('گیگ')}
                   </span>

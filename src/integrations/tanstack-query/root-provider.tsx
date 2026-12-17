@@ -9,6 +9,7 @@ export function getContext() {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
+        staleTime: 15_000,
         retry: (failureCount, error) => {
           if (isNonRetryableError(error)) return false
           return failureCount < 2

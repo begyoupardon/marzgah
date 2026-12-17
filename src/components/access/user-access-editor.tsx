@@ -1,9 +1,8 @@
-import { accessMessage } from '#/lib/access-messages'
+import { accessErrorMessage, accessMessage } from '#/lib/access-messages'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useI18n } from '#/components/locale-provider'
 import { Button } from '#/components/ui/button'
-import { getErrorMessage } from '#/lib/errors'
 import { orpc } from '#/orpc/client'
 import type { AccessSelection } from '#/lib/access-policy'
 import { AccessSelectionField } from './access-selection'
@@ -47,7 +46,7 @@ export function UserAccessEditor({
       {query.isPending && <p role="status">{t('در حال دریافت اینباندها…')}</p>}
       {(query.error || save.error) && (
         <p role="alert" className="text-sm text-destructive">
-          {accessMessage(getErrorMessage(query.error ?? save.error), t)}
+          {accessErrorMessage(query.error ?? save.error, t)}
         </p>
       )}
       {(query.error || save.error) && (

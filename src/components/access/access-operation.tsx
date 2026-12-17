@@ -1,10 +1,9 @@
-import { accessMessage } from '#/lib/access-messages'
+import { accessErrorMessage, accessMessage } from '#/lib/access-messages'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useI18n } from '#/components/locale-provider'
 import { Button } from '#/components/ui/button'
 import { orpc } from '#/orpc/client'
-import { getErrorMessage } from '#/lib/errors'
 
 export function AccessOperationPanel({
   id,
@@ -15,6 +14,11 @@ export function AccessOperationPanel({
 }) {
   const { t } = useI18n()
   const [offset, setOffset] = useState(0)
+
+  useEffect(() => {
+    setOffset(0)
+  }, [id])
+
   const query = useQuery({
     ...orpc.access.operation.queryOptions({ input: { id, offset, limit: 50 } }),
     refetchInterval: (q) => (q.state.data?.pending ? 2000 : false),
@@ -40,9 +44,14 @@ export function AccessOperationPanel({
       <p className="text-sm font-semibold">{t('وضعیت اعمال دسترسی')}</p>
       {error && (
         <p role="alert" className="break-words text-sm text-destructive">
-          {accessMessage(getErrorMessage(error), t)}
+          {accessErrorMessage(error, t)}
         </p>
       )}
+      {query.isPending && !query.data ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t('در حال دریافت…')}
+        </p>
+      ) : null}
       {query.data && (
         <>
           <p role="status" aria-live="polite" className="text-sm">
@@ -65,7 +74,10 @@ export function AccessOperationPanel({
                 type="button"
                 variant="outline"
                 disabled={retry.isPending}
-                onClick={() => retry.mutate({ id })}
+                onClick={() => {
+                  drain.reset()
+                  retry.mutate({ id })
+                }}
               >
                 {t('تلاش مجدد موارد ناموفق')}
               </Button>
@@ -75,7 +87,10 @@ export function AccessOperationPanel({
                 type="button"
                 variant="outline"
                 disabled={drain.isPending}
-                onClick={() => drain.mutate({ limit: 20 })}
+                onClick={() => {
+                  retry.reset()
+                  drain.mutate({ limit: 20 })
+                }}
               >
                 {t('پردازش یک دسته')}
               </Button>

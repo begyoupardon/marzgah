@@ -85,10 +85,19 @@ function ContactForm({
   })
 
   return (
-    <>
-      <DialogHeader>
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!save.isPending) save.mutate()
+      }}
+    >
+      <DialogHeader className="pe-8">
         <DialogTitle>{t('اطلاعات مشتری')}</DialogTitle>
-        <DialogDescription dir="ltr" className="text-start font-mono">
+        <DialogDescription
+          dir="ltr"
+          className="w-fit max-w-full font-mono text-start rtl:text-right"
+        >
           {target.marzbanUsername}
         </DialogDescription>
       </DialogHeader>
@@ -124,14 +133,14 @@ function ContactForm({
       </div>
       <CustomerLink username={target.marzbanUsername} />
       <DialogFooter>
-        <Button variant="outline" onClick={onClose}>
+        <Button type="button" variant="outline" onClick={onClose}>
           {t('انصراف')}
         </Button>
-        <Button disabled={save.isPending} onClick={() => save.mutate()}>
-          {t('ذخیره')}
+        <Button type="submit" disabled={save.isPending}>
+          {save.isPending ? t('در حال ذخیره…') : t('ذخیره')}
         </Button>
       </DialogFooter>
-    </>
+    </form>
   )
 }
 
@@ -153,6 +162,17 @@ function CustomerLink({ username }: { username: string }) {
     },
     onError: (err) => toastError(t('لغو لینک انجام نشد'), err),
   })
+  const linkBusy = create.isPending || revoke.isPending
+
+  async function copyUrl() {
+    if (!url) return
+    try {
+      await navigator.clipboard.writeText(url)
+      toastSuccess(t('کپی شد'))
+    } catch {
+      toastError(t('کپی لینک انجام نشد'))
+    }
+  }
 
   return (
     <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
@@ -172,32 +192,31 @@ function CustomerLink({ username }: { username: string }) {
             aria-label={t('لینک مشتری')}
           />
           <Button
+            type="button"
             variant="outline"
             size="icon"
             aria-label={t('کپی')}
-            onClick={() =>
-              void navigator.clipboard
-                .writeText(url)
-                .then(() => toastSuccess(t('کپی شد')))
-            }
+            onClick={() => void copyUrl()}
           >
-            <CopyIcon />
+            <CopyIcon aria-hidden="true" />
           </Button>
         </div>
       ) : null}
       <div className="flex gap-2">
         <Button
+          type="button"
           size="sm"
           variant="outline"
-          disabled={create.isPending}
+          disabled={linkBusy}
           onClick={() => create.mutate()}
         >
           {url ? t('ساخت لینک جدید') : t('ساخت لینک')}
         </Button>
         <Button
+          type="button"
           size="sm"
           variant="ghost"
-          disabled={revoke.isPending}
+          disabled={linkBusy}
           onClick={() => revoke.mutate()}
         >
           {t('لغو لینک')}

@@ -14,7 +14,6 @@ import { billingEvents, vpnUsers } from '#/db/schema'
 import {
   billingGbFromBytes,
   extraGbDelta,
-  settlementStatus,
   amountToman,
 } from '#/lib/billing'
 import { insertBillingEvent, writeAuditLog } from '#/lib/ledger'
@@ -189,7 +188,7 @@ export const listVpnUsers = authed
       .offset(offset)
 
     const refreshed = await refreshVpnUserMirrors(rows)
-    rows = refreshed.rows
+    rows = refreshed.rows.filter((r) => !r.removedAt)
 
     const ids = rows.map((r) => r.id)
     const billingByUser = new Map<
@@ -197,15 +196,18 @@ export const listVpnUsers = authed
       'settled' | 'claimed' | 'outstanding'
     >()
     if (ids.length > 0) {
+      const rank = sql<number>`max(case when ${billingEvents.settledAt} is null and ${billingEvents.claimedPaidAt} is null then 3 when ${billingEvents.settledAt} is null then 2 else 1 end)`
       const events = await db
-        .select()
+        .select({ vpnUserId: billingEvents.vpnUserId, rank })
         .from(billingEvents)
         .where(inArray(billingEvents.vpnUserId, ids))
-        .orderBy(desc(billingEvents.createdAt))
+        .groupBy(billingEvents.vpnUserId)
       for (const event of events) {
-        if (!billingByUser.has(event.vpnUserId)) {
-          billingByUser.set(event.vpnUserId, settlementStatus(event))
-        }
+        const value = Number(event.rank)
+        billingByUser.set(
+          event.vpnUserId,
+          value === 3 ? 'outstanding' : value === 2 ? 'claimed' : 'settled',
+        )
       }
     }
 

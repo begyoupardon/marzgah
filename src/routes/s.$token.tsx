@@ -78,11 +78,22 @@ function CustomerPage() {
       ) : query.error ? (
         <Card>
           <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
-            <ShieldAlertIcon className="size-8 text-muted-foreground" />
+            <ShieldAlertIcon
+              aria-hidden="true"
+              className="size-8 text-muted-foreground"
+            />
             <p className="font-medium">{t(getErrorMessage(query.error))}</p>
             <p className="text-sm text-muted-foreground">
               {t('از فروشنده خود لینک جدید بخواهید.')}
             </p>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={query.isFetching}
+              onClick={() => void query.refetch()}
+            >
+              {t('تلاش مجدد')}
+            </Button>
           </CardContent>
         </Card>
       ) : query.data ? (
@@ -194,15 +205,37 @@ function Connect({ url }: { url: string }) {
   const { t } = useI18n()
 
   const [qr, setQr] = useState<string | null>(null)
+  const [qrError, setQrError] = useState(false)
+  const [qrAttempt, setQrAttempt] = useState(0)
+
   useEffect(() => {
     let live = true
+    setQr(null)
+    setQrError(false)
     void QRCode.toDataURL(url, { margin: 1, width: 240 }).then(
-      (d) => live && setQr(d),
+      (d) => {
+        if (live) setQr(d)
+      },
+      () => {
+        if (live) {
+          setQr(null)
+          setQrError(true)
+        }
+      },
     )
     return () => {
       live = false
     }
-  }, [url])
+  }, [url, qrAttempt])
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(url)
+      toastSuccess(t('کپی شد'))
+    } catch {
+      toastError(t('کپی لینک انجام نشد'))
+    }
+  }
 
   return (
     <Card>
@@ -216,9 +249,21 @@ function Connect({ url }: { url: string }) {
         {qr ? (
           <img
             src={qr}
-            alt="QR"
+            alt={t('کد QR اشتراک')}
             className="mx-auto size-48 rounded-lg border bg-white p-1"
           />
+        ) : qrError ? (
+          <div className="mx-auto flex size-48 flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+            <span>{t('ساخت QR انجام نشد')}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setQrAttempt((n) => n + 1)}
+            >
+              {t('تلاش مجدد')}
+            </Button>
+          </div>
         ) : (
           <Skeleton className="mx-auto size-48" />
         )}
@@ -234,13 +279,9 @@ function Connect({ url }: { url: string }) {
             variant="outline"
             size="icon"
             aria-label={t('کپی لینک')}
-            onClick={() =>
-              void navigator.clipboard
-                .writeText(url)
-                .then(() => toastSuccess(t('کپی شد')))
-            }
+            onClick={() => void copyLink()}
           >
-            <CopyIcon />
+            <CopyIcon aria-hidden="true" />
           </Button>
         </div>
         <div className="space-y-2 border-t pt-3">
@@ -334,9 +375,10 @@ function Renewal({
               ))}
             </div>
             <Input
-              value={t(message)}
+              value={message}
               onChange={(e) => setMessage(e.target.value)}
               maxLength={200}
+              aria-label={t('پیام برای فروشنده (اختیاری)')}
               placeholder={t('پیام برای فروشنده (اختیاری)')}
             />
             <Button
@@ -344,7 +386,7 @@ function Renewal({
               disabled={send.isPending}
               onClick={() => send.mutate()}
             >
-              {t('ارسال درخواست')}
+              {send.isPending ? t('در حال ارسال…') : t('ارسال درخواست')}
             </Button>
           </>
         )}

@@ -1,5 +1,10 @@
 import { useI18n } from '#/components/locale-provider'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import {
   createFileRoute,
   getRouteApi,
@@ -16,7 +21,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as z from 'zod'
 
 import { QueryErrorState } from '#/components/query-error-state'
+import { Badge } from '#/components/ui/badge'
 import { Button } from '#/components/ui/button'
+import { toast } from '#/components/ui/toast'
 import {
   InputGroup,
   InputGroupAddon,
@@ -74,6 +81,8 @@ const VIEW_LABELS: Record<string, string> = {
   high_usage: 'مصرف بالا (۹۰٪+)',
   unpaid: 'تسویه نشده',
 }
+
+const ALL_RESELLERS = '__all__'
 
 const usersSearchSchema = z.object({
   q: z.string().optional().catch(undefined),
@@ -140,8 +149,8 @@ function UsersPage() {
     }
   }, [searchInput, navigate, query])
 
-  const listQuery = useQuery(
-    orpc.vpnUsers.list.queryOptions({
+  const listQuery = useQuery({
+    ...orpc.vpnUsers.list.queryOptions({
       input: {
         page,
         pageSize,
@@ -154,7 +163,8 @@ function UsersPage() {
       },
       refetchInterval: 30_000,
     }),
-  )
+    placeholderData: keepPreviousData,
+  })
 
   const resellersQuery = useQuery({
     ...orpc.admin.listResellers.queryOptions(),
@@ -167,9 +177,20 @@ function UsersPage() {
   })
 
   const invalidate = async () => {
-    await queryClient.invalidateQueries({
-      queryKey: orpc.vpnUsers.list.key(),
-    })
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: orpc.vpnUsers.list.key(),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: orpc.billing.mySummary.key(),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: orpc.billing.adminSummary.key(),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: orpc.dashboard.key(),
+      }),
+    ])
   }
 
   const actionMutation = useMutation({
@@ -209,6 +230,7 @@ function UsersPage() {
   const exportMutation = useMutation({
     mutationFn: () =>
       orpc.tools.exportUsers.call({
+        ...(query ? { q: query } : {}),
         ...(isAdmin && filterResellerId
           ? { resellerId: filterResellerId }
           : {}),
@@ -241,18 +263,17 @@ function UsersPage() {
           }),
         )
       } else {
-        toastError(
-          t('{0} موفق، {1} ناموفق', {
+        toast.add({
+          type: 'error',
+          title: t('{0} موفق، {1} ناموفق', {
             '0': succeeded.toLocaleString(numberLocale),
             '1': failed.length.toLocaleString(numberLocale),
           }),
-          new Error(
-            failed
-              .slice(0, 3)
-              .map((f) => t('ردیف {0}: {1}', { '0': f.row, '1': f.error }))
-              .join(' | '),
-          ),
-        )
+          description: failed
+            .slice(0, 3)
+            .map((f) => t('ردیف {0}: {1}', { '0': f.row, '1': f.error }))
+            .join(' | '),
+        })
       }
     },
     onError: (err) => toastError(t('ورود فایل انجام نشد'), err),
@@ -398,22 +419,32 @@ function UsersPage() {
 
         {isAdmin ? (
           <Select
-            items={(resellersQuery.data ?? []).map((r) => ({
-              value: r.id,
-              label: `${r.name} (${r.email})`,
-            }))}
-            value={filterResellerId || null}
+            items={[
+              { value: ALL_RESELLERS, label: t('همه نمایندگان') },
+              ...(resellersQuery.data ?? []).map((r) => ({
+                value: r.id,
+                label: `${r.name} (${r.email})`,
+              })),
+            ]}
+            value={filterResellerId || ALL_RESELLERS}
             onValueChange={(value) =>
               setSearchParams({
-                resellerId: value || undefined,
+                resellerId:
+                  !value || value === ALL_RESELLERS ? undefined : value,
                 page: 1,
               })
             }
           >
-            <SelectTrigger className="h-11 w-full sm:h-9 sm:w-56">
+            <SelectTrigger
+              aria-label={t('فیلتر بر اساس نماینده')}
+              className="h-11 w-full sm:h-9 sm:w-56"
+            >
               <SelectValue placeholder={t('فیلتر بر اساس نماینده')} />
             </SelectTrigger>
             <SelectContent>
+              <SelectItem value={ALL_RESELLERS} label={t('همه نمایندگان')}>
+                {t('همه نمایندگان')}
+              </SelectItem>
               {(resellersQuery.data ?? []).map((r) => (
                 <SelectItem key={r.id} value={r.id} description={r.email}>
                   {r.name}
@@ -441,7 +472,10 @@ function UsersPage() {
             })
           }
         >
-          <SelectTrigger className="h-11 w-full sm:h-9 sm:w-44">
+          <SelectTrigger
+            aria-label={t('نمای کاربران')}
+            className="h-11 w-full sm:h-9 sm:w-44"
+          >
             <SelectValue placeholder={t('نمای کاربران')} />
           </SelectTrigger>
           <SelectContent>
@@ -465,7 +499,10 @@ function UsersPage() {
             setSearchParams({ pageSize: next, page: 1 })
           }}
         >
-          <SelectTrigger className="h-11 w-full sm:h-9 sm:w-36">
+          <SelectTrigger
+            aria-label={t('تعداد در صفحه')}
+            className="h-11 w-full sm:h-9 sm:w-36"
+          >
             <SelectValue placeholder={t('تعداد در صفحه')} />
           </SelectTrigger>
           <SelectContent>
@@ -491,13 +528,44 @@ function UsersPage() {
         </Button>
       </div>
 
+      {search.label ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Badge variant="secondary" className="gap-1.5 py-1">
+            <span>
+              {t('برچسب')}: {search.label}
+            </span>
+            <button
+              type="button"
+              aria-label={t('حذف فیلتر برچسب')}
+              className="rounded-full p-0.5 hover:bg-muted"
+              onClick={() => setSearchParams({ label: undefined, page: 1 })}
+            >
+              <XIcon className="size-3" />
+            </button>
+          </Badge>
+        </div>
+      ) : null}
+
+      {isAdmin && resellersQuery.error ? (
+        <QueryErrorState
+          error={resellersQuery.error}
+          onRetry={() => void resellersQuery.refetch()}
+          compact
+        />
+      ) : null}
+
       <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>
-          {listQuery.isFetching && !listQuery.isLoading
-            ? t('در حال به‌روزرسانی…')
-            : total === 0
-              ? t('نتیجه‌ای نیست')
-              : t('{0} کاربر', { '0': total.toLocaleString(numberLocale) })}
+          {listQuery.isLoading && !listQuery.data
+            ? t('در حال بارگذاری…')
+            : listQuery.error && !listQuery.data
+              ? null
+              : total === 0
+                ? t('نتیجه‌ای نیست')
+                : t('{0} کاربر', { '0': total.toLocaleString(numberLocale) })}
+          {listQuery.isFetching && !listQuery.isLoading && listQuery.data
+            ? ` · ${t('در حال به‌روزرسانی…')}`
+            : ''}
         </span>
         {pageCount > 1 ? (
           <span>
@@ -522,26 +590,29 @@ function UsersPage() {
         />
       ) : null}
 
-      <VpnUsersList
-        users={users}
-        loading={listQuery.isLoading}
-        busy={actionMutation.isPending}
-        allowArchive={isAdmin}
-        onManage={setManageUser}
-        onContact={(user) => setContactUser(user)}
-        onAction={async (type, user) => {
-          await actionMutation.mutateAsync({
-            type,
-            username: user.marzbanUsername,
-          })
-        }}
-      />
+      {!(listQuery.error && !listQuery.data) ? (
+        <VpnUsersList
+          users={users}
+          loading={listQuery.isLoading}
+          filtered={hasActiveFilters}
+          busy={actionMutation.isPending}
+          allowArchive={isAdmin}
+          onManage={setManageUser}
+          onContact={(user) => setContactUser(user)}
+          onAction={async (type, user) => {
+            await actionMutation.mutateAsync({
+              type,
+              username: user.marzbanUsername,
+            })
+          }}
+        />
+      ) : null}
 
       {pageCount > 1 ? (
         <UsersPagination
           page={currentPage}
           pageCount={pageCount}
-          disabled={listQuery.isFetching}
+          disabled={listQuery.isPlaceholderData}
           onPageChange={(next) => setSearchParams({ page: next })}
         />
       ) : null}
@@ -586,6 +657,7 @@ function UsersPage() {
         onOpenChange={(next) => {
           if (!next) setManageUser(null)
         }}
+        isAdmin={isAdmin}
         pricePerGbToman={managePrice}
         allowUnlimitedExpire={
           isAdmin

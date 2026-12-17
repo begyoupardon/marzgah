@@ -18,20 +18,24 @@ import { adminOnly, authed } from '../middleware'
 import { outputSpec } from '../openapi-response'
 
 async function snapshot(resellerId: string) {
-  const [profile] = await db
-    .select({ creditLimitToman: resellerProfiles.creditLimitToman })
-    .from(resellerProfiles)
-    .where(eq(resellerProfiles.userId, resellerId))
-    .limit(1)
-  const entries = await db
-    .select()
-    .from(walletEntries)
-    .where(eq(walletEntries.resellerId, resellerId))
-    .orderBy(desc(walletEntries.createdAt))
-    .limit(50)
+  const [[profile], entries, balanceToman, outstandingToman] = await Promise.all([
+    db
+      .select({ creditLimitToman: resellerProfiles.creditLimitToman })
+      .from(resellerProfiles)
+      .where(eq(resellerProfiles.userId, resellerId))
+      .limit(1),
+    db
+      .select()
+      .from(walletEntries)
+      .where(eq(walletEntries.resellerId, resellerId))
+      .orderBy(desc(walletEntries.createdAt))
+      .limit(50),
+    getBalance(resellerId),
+    getOutstandingToman(resellerId),
+  ])
   return {
-    balanceToman: await getBalance(resellerId),
-    outstandingToman: await getOutstandingToman(resellerId),
+    balanceToman,
+    outstandingToman,
     creditLimitToman: profile?.creditLimitToman ?? null,
     entries: entries.map((e) => ({
       id: e.id,

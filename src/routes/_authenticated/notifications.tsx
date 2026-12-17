@@ -8,7 +8,7 @@ import {
   SendIcon,
   XIcon,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { QueryErrorState } from '#/components/query-error-state'
 import { Badge } from '#/components/ui/badge'
@@ -22,9 +22,18 @@ import {
 } from '#/components/ui/card'
 import { Input } from '#/components/ui/input'
 import { Label } from '#/components/ui/label'
+import { Skeleton } from '#/components/ui/skeleton'
 import { Switch } from '#/components/ui/switch'
 import { toastError, toastSuccess } from '#/lib/toast'
 import { orpc } from '#/orpc/client'
+
+const WEBHOOK_STATE_LABELS = {
+  matching: 'آدرس صحیح',
+  missing: 'ثبت نشده',
+  mismatch: 'آدرس متفاوت',
+  unreachable: 'بررسی ناموفق',
+  unconfigured: 'تنظیم نشده',
+} as const
 
 export const Route = createFileRoute('/_authenticated/notifications')({
   component: NotificationsPage,
@@ -55,7 +64,7 @@ function NotificationsPage() {
 }
 
 function TelegramResellerBot() {
-  const { t } = useI18n()
+  const { t, numberLocale } = useI18n()
   const queryClient = useQueryClient()
   const [token, setToken] = useState('')
   const status = useQuery(orpc.notifications.resellerBotStatus.queryOptions())
@@ -67,12 +76,14 @@ function TelegramResellerBot() {
       }),
     onSuccess: async (result) => {
       setToken('')
-      await queryClient.invalidateQueries({
-        queryKey: orpc.notifications.resellerBotStatus.key(),
-      })
-      await queryClient.invalidateQueries({
-        queryKey: orpc.notifications.status.key(),
-      })
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: orpc.notifications.resellerBotStatus.key(),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: orpc.notifications.status.key(),
+        }),
+      ])
       toastSuccess(`${t('ربات ثبت شد')}: @${result.botUsername}`)
     },
     onError: (err) => toastError(t('ثبت ربات انجام نشد'), err),
@@ -88,18 +99,32 @@ function TelegramResellerBot() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 pt-4">
+        {status.error ? (
+          <QueryErrorState
+            error={status.error}
+            onRetry={() => void status.refetch()}
+            compact
+          />
+        ) : null}
         {status.data?.configured ? (
           <div className="text-sm">
             <p>
               {t('ربات')}: <span dir="ltr">@{status.data.botUsername}</span>
             </p>
             <p>
-              {t('وضعیت وب‌هوک')}: {t(status.data.webhook.state)}
+              {t('وضعیت وب‌هوک')}:{' '}
+              {t(
+                WEBHOOK_STATE_LABELS[
+                  status.data.webhook.state as keyof typeof WEBHOOK_STATE_LABELS
+                ] ?? status.data.webhook.state,
+              )}
             </p>
             {status.data.webhook.pendingUpdateCount !== null ? (
               <p>
                 {t('به‌روزرسانی‌های در انتظار:')}{' '}
-                {status.data.webhook.pendingUpdateCount.toLocaleString()}
+                {status.data.webhook.pendingUpdateCount.toLocaleString(
+                  numberLocale,
+                )}
               </p>
             ) : null}
             {status.data.webhook.lastErrorMessage ? (
@@ -142,21 +167,50 @@ function TelegramLink() {
   const { t } = useI18n()
 
   const queryClient = useQueryClient()
-  const [link, setLink] = useState<{ code: string; deepLink: string } | null>(
-    null,
-  )
+  const [link, setLink] = useState<{
+    code: string
+    deepLink: string
+    expiresAt?: string
+  } | null>(null)
+  const [linkExpired, setLinkExpired] = useState(false)
+
+  useEffect(() => {
+    if (!link?.expiresAt) {
+      setLinkExpired(false)
+      return
+    }
+    const ms = new Date(link.expiresAt).getTime() - Date.now()
+    if (ms <= 0) {
+      setLinkExpired(true)
+      return
+    }
+    setLinkExpired(false)
+    const timer = window.setTimeout(() => setLinkExpired(true), ms)
+    return () => window.clearTimeout(timer)
+  }, [link])
+
   const status = useQuery({
     ...orpc.notifications.status.queryOptions(),
     // while waiting for the user to confirm in Telegram
-    refetchInterval: link ? 3000 : false,
+    refetchInterval: link && !linkExpired ? 3000 : false,
   })
   const linked = status.data?.linked ?? false
   const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: orpc.notifications.status.key() })
+    Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: orpc.notifications.status.key(),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: orpc.notifications.linkedAccounts.key(),
+      }),
+    ])
 
   const start = useMutation({
     mutationFn: () => orpc.notifications.startLink.call(),
-    onSuccess: (data) => setLink(data),
+    onSuccess: (data) => {
+      setLinkExpired(false)
+      setLink(data)
+    },
     onError: (err) => toastError(t('دریافت کد انجام نشد'), err),
   })
   const unlink = useMutation({
@@ -278,15 +332,32 @@ function TelegramLink() {
                   onClick={() =>
                     void navigator.clipboard
                       .writeText(`/start ${link.code}`)
-                      .then(() => toastSuccess(t('کپی شد')))
+                      .then(
+                        () => toastSuccess(t('کپی شد')),
+                        () => toastError(t('کپی انجام نشد')),
+                      )
                   }
                 >
                   <CopyIcon />
                 </Button>
               </div>
-              <p className="text-xs text-muted-foreground">
-                {t('در انتظار تایید در تلگرام…')}
-              </p>
+              {linkExpired ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-destructive">
+                  <span>{t('این کد منقضی شده است؛ کد جدید دریافت کنید.')}</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={start.isPending}
+                    onClick={() => start.mutate()}
+                  >
+                    {t('دریافت کد جدید')}
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {t('در انتظار تایید در تلگرام…')}
+                </p>
+              )}
             </div>
           ) : (
             <Button disabled={start.isPending} onClick={() => start.mutate()}>
@@ -333,35 +404,42 @@ function TelegramAdmin() {
         enabled: isEnabled,
       }),
     onSuccess: async () => {
-      setToken('')
-      setUsername(null)
-      setEnabled(null)
       await Promise.all([
         refresh(),
         queryClient.invalidateQueries({
           queryKey: orpc.notifications.status.key(),
         }),
       ])
+      setToken('')
+      setUsername(null)
+      setEnabled(null)
       toastSuccess(t('تنظیمات ذخیره شد'))
     },
     onError: (err) => toastError(t('ذخیره انجام نشد'), err),
   })
   const register = useMutation({
     mutationFn: () => orpc.notifications.registerWebhook.call(),
-    onSuccess: (r) =>
+    onSuccess: async (r) => {
+      await refresh()
       toastSuccess(
         t('وب‌هوک ثبت شد'),
         r.username ? `@${r.username}` : undefined,
-      ),
+      )
+    },
     onError: (err) => toastError(t('ثبت وب‌هوک انجام نشد'), err),
   })
   const adminUnlink = useMutation({
     mutationFn: (userId: string) =>
       orpc.notifications.adminUnlink.call({ userId }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: orpc.notifications.linkedAccounts.key(),
-      })
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: orpc.notifications.linkedAccounts.key(),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: orpc.notifications.status.key(),
+        }),
+      ])
       toastSuccess(t('اتصال کاربر قطع شد'))
     },
     onError: (err) => toastError(t('قطع اتصال انجام نشد'), err),
@@ -379,6 +457,20 @@ function TelegramAdmin() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 pt-4">
+        {config.error ? (
+          <QueryErrorState
+            error={config.error}
+            onRetry={() => void config.refetch()}
+            compact
+          />
+        ) : null}
+        {stats.error ? (
+          <QueryErrorState
+            error={stats.error}
+            onRetry={() => void stats.refetch()}
+            compact
+          />
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <Label htmlFor="tg-token">{t('توکن ربات')}</Label>
@@ -415,12 +507,12 @@ function TelegramAdmin() {
           <Button
             disabled={
               save.isPending ||
-              botUsername.length < 3 ||
+              (!token.trim() && botUsername.trim().length < 3) ||
               (!config.data?.configured && token.trim().length < 10)
             }
             onClick={() => save.mutate()}
           >
-            {t('ذخیره')}
+            {save.isPending ? t('در حال ذخیره…') : t('ذخیره')}
           </Button>
           <Button
             variant="outline"
@@ -430,7 +522,7 @@ function TelegramAdmin() {
             {t('ثبت وب‌هوک در تلگرام')}
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground" dir="ltr">
+        <p className="break-all text-xs text-muted-foreground" dir="ltr">
           {config.data?.webhookUrl}
         </p>
         {config.data?.webhook ? (
@@ -438,15 +530,9 @@ function TelegramAdmin() {
             <p>
               {t('وضعیت وب‌هوک:')}{' '}
               {t(
-                (
-                  {
-                    matching: 'آدرس صحیح',
-                    missing: 'ثبت نشده',
-                    mismatch: 'آدرس متفاوت',
-                    unreachable: 'بررسی ناموفق',
-                    unconfigured: 'تنظیم نشده',
-                  } as const
-                )[config.data.webhook.state],
+                WEBHOOK_STATE_LABELS[
+                  config.data.webhook.state as keyof typeof WEBHOOK_STATE_LABELS
+                ] ?? config.data.webhook.state,
               )}
             </p>
             {config.data.webhook.pendingUpdateCount !== null ? (
@@ -511,7 +597,7 @@ function TelegramAdmin() {
         {(stats.data?.failures.length ?? 0) > 0 ? (
           <ul className="space-y-1 text-xs text-muted-foreground">
             {stats.data!.failures.map((f) => (
-              <li key={f.id} dir="ltr">
+              <li key={f.id} dir="ltr" className="break-words">
                 {f.event} · {f.status} · {f.attempts}× · {f.lastError}
               </li>
             ))}
@@ -525,6 +611,11 @@ function TelegramAdmin() {
               error={linkedAccounts.error}
               onRetry={() => void linkedAccounts.refetch()}
             />
+          ) : linkedAccounts.isLoading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+            </div>
           ) : linkedAccounts.data?.length ? (
             <ul className="divide-y rounded-md border">
               {linkedAccounts.data.map((account) => (
@@ -568,6 +659,7 @@ function TelegramAdmin() {
 function Branding() {
   const { t } = useI18n()
 
+  const queryClient = useQueryClient()
   const query = useQuery(orpc.customers.branding.queryOptions())
   const [name, setName] = useState<string | null>(null)
   const [support, setSupport] = useState<string | null>(null)
@@ -578,7 +670,14 @@ function Branding() {
         supportContact:
           (support ?? query.data?.supportContact ?? '').trim() || null,
       }),
-    onSuccess: () => toastSuccess(t('ذخیره شد')),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: orpc.customers.branding.key(),
+      })
+      setName(null)
+      setSupport(null)
+      toastSuccess(t('ذخیره شد'))
+    },
     onError: (err) => toastError(t('ذخیره انجام نشد'), err),
   })
   return (
@@ -592,32 +691,43 @@ function Branding() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 pt-4">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="pub-name">{t('نام نمایشی')}</Label>
-            <Input
-              id="pub-name"
-              maxLength={60}
-              value={name ?? query.data?.publicName ?? ''}
-              onChange={(e) => setName(e.target.value)}
-            />
+        {query.error ? (
+          <QueryErrorState
+            error={query.error}
+            onRetry={() => void query.refetch()}
+            compact
+          />
+        ) : null}
+        {query.isLoading && !query.data ? (
+          <Skeleton className="h-20 w-full" />
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="pub-name">{t('نام نمایشی')}</Label>
+              <Input
+                id="pub-name"
+                maxLength={60}
+                value={name ?? query.data?.publicName ?? ''}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="pub-support">{t('راه پشتیبانی')}</Label>
+              <Input
+                id="pub-support"
+                maxLength={120}
+                placeholder={t('@telegram یا شماره تماس')}
+                value={support ?? query.data?.supportContact ?? ''}
+                onChange={(e) => setSupport(e.target.value)}
+              />
+            </div>
           </div>
-          <div className="space-y-1">
-            <Label htmlFor="pub-support">{t('راه پشتیبانی')}</Label>
-            <Input
-              id="pub-support"
-              maxLength={120}
-              placeholder={t('@telegram یا شماره تماس')}
-              value={support ?? query.data?.supportContact ?? ''}
-              onChange={(e) => setSupport(e.target.value)}
-            />
-          </div>
-        </div>
+        )}
         <Button
           disabled={save.isPending || !query.data}
           onClick={() => save.mutate()}
         >
-          {t('ذخیره')}
+          {save.isPending ? t('در حال ذخیره…') : t('ذخیره')}
         </Button>
       </CardContent>
     </Card>

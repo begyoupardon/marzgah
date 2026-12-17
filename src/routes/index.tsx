@@ -19,8 +19,8 @@ function HomePage() {
   const { t } = useI18n()
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-8 bg-background p-6">
-      <div className="flex justify-end">
+    <main className="flex min-h-screen flex-col items-center justify-center gap-8 bg-background p-6">
+      <div className="flex w-full max-w-lg justify-end">
         <LanguageSwitcher />
       </div>
       <div className="max-w-lg space-y-3 text-center">
@@ -34,6 +34,6 @@ function HomePage() {
       <Button nativeButton={false} render={<Link to="/login" />}>
         {t('ورود به سامانه')}
       </Button>
-    </div>
+    </main>
   )
 }

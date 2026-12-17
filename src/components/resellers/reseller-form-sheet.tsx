@@ -242,6 +242,11 @@ export function ResellerFormSheet({
                 values.billingType === 'postpaid'
                   ? 0
                   : (values.initialBalanceToman ?? 0),
+              targetBalanceToman:
+                values.billingType === 'prepaid' &&
+                formState.dirtyFields.targetBalanceToman
+                  ? values.targetBalanceToman
+                  : undefined,
             }
             return onSubmit(finalValues, { setError })
           })}
@@ -415,6 +420,7 @@ export function ResellerFormSheet({
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <button
                         type="button"
+                        aria-pressed={billingType === 'postpaid'}
                         className={`flex flex-col gap-1 rounded-xl border p-3 text-start transition cursor-pointer ${
                           billingType === 'postpaid'
                             ? 'border-primary bg-primary/5 text-foreground ring-1 ring-primary/20'
@@ -423,6 +429,13 @@ export function ResellerFormSheet({
                         onClick={() => {
                           form.setValue('billingType', 'postpaid')
                           form.setValue('creditLimitToman', null)
+                          form.setValue('initialBalanceToman', 0)
+                          form.setValue('targetBalanceToman', undefined)
+                          form.clearErrors([
+                            'initialBalanceToman',
+                            'targetBalanceToman',
+                            'creditLimitToman',
+                          ])
                         }}
                       >
                         <span className="font-semibold text-foreground">
@@ -436,6 +449,7 @@ export function ResellerFormSheet({
                       </button>
                       <button
                         type="button"
+                        aria-pressed={billingType === 'prepaid'}
                         className={`flex flex-col gap-1 rounded-xl border p-3 text-start transition cursor-pointer ${
                           billingType === 'prepaid'
                             ? 'border-primary bg-primary/5 text-foreground ring-1 ring-primary/20'
@@ -483,13 +497,16 @@ export function ResellerFormSheet({
                                 placeholder="0"
                                 aria-invalid={fieldState.invalid}
                                 value={
+                                  field.value != null &&
                                   Number.isFinite(field.value)
                                     ? field.value
                                     : ''
                                 }
                                 onChange={(event) => {
                                   const next = event.target.value
-                                  field.onChange(next === '' ? 0 : Number(next))
+                                  field.onChange(
+                                    next === '' ? undefined : Number(next),
+                                  )
                                 }}
                                 onBlur={field.onBlur}
                                 name={field.name}
@@ -588,10 +605,17 @@ export function ResellerFormSheet({
                               dir="ltr"
                               placeholder={t('0 = فقط بر اساس موجودی کیف پول')}
                               aria-invalid={fieldState.invalid}
-                              value={field.value == null ? '' : field.value}
+                              value={
+                                field.value != null &&
+                                Number.isFinite(field.value)
+                                  ? field.value
+                                  : ''
+                              }
                               onChange={(event) => {
                                 const next = event.target.value
-                                field.onChange(next === '' ? 0 : Number(next))
+                                field.onChange(
+                                  next === '' ? undefined : Number(next),
+                                )
                               }}
                               onBlur={field.onBlur}
                               name={field.name}
@@ -638,7 +662,7 @@ export function ResellerFormSheet({
                             </FieldLabel>
                             <FieldDescription>
                               {t(
-                                'در حالت غیرفعال، نماینده نمی‌تواند کاربر بسازد',
+                                'در حالت غیرفعال، نماینده نمی‌تواند کاربر بسازد و تمام کاربران فعال او نیز در سرور VPN غیرفعال می‌شوند',
                               )}
                             </FieldDescription>
                           </FieldContent>
@@ -703,16 +727,16 @@ export function ResellerFormSheet({
                           dir="ltr"
                           autoComplete="new-password"
                           placeholder={
-                            isCreate ? t('مثلاً 1234') : t('خالی = بدون تغییر')
+                            isCreate
+                              ? t('حداقل ۱۲ کاراکتر')
+                              : t('خالی = بدون تغییر')
                           }
                           aria-invalid={fieldState.invalid}
                         />
                         <FieldDescription>
                           {isCreate
-                            ? t('بدون محدودیت طول یا پیچیدگی')
-                            : t(
-                                'فقط در صورت نیاز پر کنید؛ بدون محدودیت طول یا پیچیدگی',
-                              )}
+                            ? t('بین ۱۲ تا ۱۲۸ کاراکتر')
+                            : t('فقط در صورت نیاز پر کنید؛ بین ۱۲ تا ۱۲۸ کاراکتر')}
                         </FieldDescription>
                         {fieldState.invalid ? (
                           <FieldError errors={[fieldState.error]} />

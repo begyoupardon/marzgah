@@ -1,5 +1,5 @@
 import { ORPCError } from '@orpc/server'
-import { and, desc, eq, gte, isNotNull, isNull, lt, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, isNotNull, isNull, lt, sql } from 'drizzle-orm'
 import * as z from 'zod'
 
 import { db } from '#/db'
@@ -10,6 +10,7 @@ import {
   canResellerClaim,
 } from '#/lib/billing'
 import { serializeBillingRow, writeAuditLog } from '#/lib/ledger'
+import { escapeLike } from '#/lib/user-filters'
 import { adminOnly, authed } from '../middleware'
 import { outputSpec } from '../openapi-response'
 
@@ -20,9 +21,12 @@ function mapEvent(row: typeof billingEvents.$inferSelect) {
 const pageInput = z.object({
   page: z.number().int().min(1).default(1),
   status: z.enum(['all', 'outstanding', 'claimed', 'settled']).default('all'),
+  q: z.string().trim().max(100).optional(),
+  includeEvents: z.boolean().default(true),
   dayStarts: z
     .array(z.number().int().nonnegative().max(8_640_000_000_000_000))
-    .length(15)
+    .min(2)
+    .max(91)
     .refine((starts) =>
       starts.every((start, i) => i === 0 || start > starts[i - 1]),
     )
@@ -49,6 +53,31 @@ function summary(row: Record<keyof typeof totals, number> | undefined) {
   }
 }
 
+function combineSummaries(rows: ReturnType<typeof summary>[]) {
+  let soldGb = 0
+  let totalToman = 0
+  let settledToman = 0
+  let claimedToman = 0
+  let outstandingToman = 0
+  let eventCount = 0
+  for (const row of rows) {
+    soldGb += row.soldGb
+    totalToman += row.totalToman
+    settledToman += row.settledToman
+    claimedToman += row.claimedToman
+    outstandingToman += row.outstandingToman
+    eventCount += row.eventCount
+  }
+  return {
+    soldGb: Math.round(soldGb * 100) / 100,
+    totalToman,
+    settledToman,
+    claimedToman,
+    outstandingToman,
+    eventCount,
+  }
+}
+
 function statusCondition(status: z.infer<typeof pageInput>['status']) {
   if (status === 'settled') return isNotNull(billingEvents.settledAt)
   if (status === 'claimed')
@@ -64,29 +93,59 @@ function statusCondition(status: z.infer<typeof pageInput>['status']) {
   return undefined
 }
 
+const PAGE_SIZE = 50
+
 async function eventPage(
   resellerId: string | undefined,
   page: number,
   status: z.infer<typeof pageInput>['status'],
+  q?: string,
 ) {
+  const trimmedQuery = q?.trim()
+  const pattern = trimmedQuery
+    ? `%${escapeLike(trimmedQuery.toLowerCase())}%`
+    : null
   const where = and(
     resellerId ? eq(billingEvents.resellerId, resellerId) : undefined,
     statusCondition(status),
+    pattern
+      ? sql`lower(${billingEvents.marzbanUsername}) like ${pattern} escape '\\'`
+      : undefined,
   )
-  const [countRow] = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(billingEvents)
-    .where(where)
-  const rows = await db
-    .select()
-    .from(billingEvents)
-    .where(where)
-    .orderBy(desc(billingEvents.createdAt), desc(billingEvents.id))
-    .limit(50)
-    .offset((page - 1) * 50)
+
+  const [[countRow], initialRows] = await Promise.all([
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(billingEvents)
+      .where(where),
+    db
+      .select()
+      .from(billingEvents)
+      .where(where)
+      .orderBy(desc(billingEvents.createdAt), desc(billingEvents.id))
+      .limit(PAGE_SIZE)
+      .offset((page - 1) * PAGE_SIZE),
+  ])
+
+  const totalCount = Number(countRow?.count ?? 0)
+  const pageCount = Math.ceil(totalCount / PAGE_SIZE)
+  const safePage = pageCount > 0 ? Math.min(page, pageCount) : 1
+  const rows =
+    safePage !== page && totalCount > 0
+      ? await db
+          .select()
+          .from(billingEvents)
+          .where(where)
+          .orderBy(desc(billingEvents.createdAt), desc(billingEvents.id))
+          .limit(PAGE_SIZE)
+          .offset((safePage - 1) * PAGE_SIZE)
+      : initialRows
+
   return {
     events: rows.map(mapEvent),
-    pageCount: Math.ceil(Number(countRow?.count ?? 0) / 50),
+    pageCount,
+    totalCount,
+    page: safePage,
   }
 }
 
@@ -95,6 +154,7 @@ async function chartTotals(
   dayStarts?: number[],
 ) {
   if (!dayStarts) return null
+  const daysCount = dayStarts.length - 1
   const owner = resellerId
     ? eq(billingEvents.resellerId, resellerId)
     : undefined
@@ -112,7 +172,7 @@ async function chartTotals(
         and(
           owner,
           gte(billingEvents.createdAt, new Date(dayStarts[0])),
-          lt(billingEvents.createdAt, new Date(dayStarts[14])),
+          lt(billingEvents.createdAt, new Date(dayStarts[daysCount])),
         ),
       )
       .groupBy(day),
@@ -125,7 +185,7 @@ async function chartTotals(
       .where(owner)
       .groupBy(billingEvents.type),
   ])
-  const daily = Array<number>(14).fill(0)
+  const daily = Array<number>(daysCount).fill(0)
   for (const row of days) daily[Number(row.day)] = Number(row.amount)
   const byType = { create: 0, renew: 0, extra_gb: 0 }
   for (const row of types) byType[row.type] = Number(row.amount)
@@ -150,18 +210,32 @@ export const myBillingSummary = authed
       })
     }
 
-    const [row] = await db
-      .select(totals)
-      .from(billingEvents)
-      .where(eq(billingEvents.resellerId, resellerId))
+    const includeEvents = input?.includeEvents ?? true
+    const [[row], charts, paged] = await Promise.all([
+      db
+        .select(totals)
+        .from(billingEvents)
+        .where(eq(billingEvents.resellerId, resellerId)),
+      chartTotals(resellerId, input?.dayStarts),
+      includeEvents
+        ? eventPage(
+            resellerId,
+            input?.page ?? 1,
+            input?.status ?? 'all',
+            input?.q,
+          )
+        : Promise.resolve({
+            events: [] as ReturnType<typeof mapEvent>[],
+            pageCount: 0,
+            totalCount: 0,
+            page: 1,
+          }),
+    ])
+
     return {
       summary: summary(row),
-      charts: await chartTotals(resellerId, input?.dayStarts),
-      ...(await eventPage(
-        resellerId,
-        input?.page ?? 1,
-        input?.status ?? 'all',
-      )),
+      charts,
+      ...paged,
     }
   })
 
@@ -181,15 +255,8 @@ export const adminBillingSummary = adminOnly
       .optional(),
   )
   .handler(async ({ input }) => {
-    const [totalRows, byReseller] = await Promise.all([
-      db
-        .select(totals)
-        .from(billingEvents)
-        .where(
-          input?.resellerId
-            ? eq(billingEvents.resellerId, input.resellerId)
-            : undefined,
-        ),
+    const includeEvents = input?.includeEvents ?? true
+    const [byReseller, resellers, charts, paged] = await Promise.all([
       db
         .select({ resellerId: billingEvents.resellerId, ...totals })
         .from(billingEvents)
@@ -199,35 +266,52 @@ export const adminBillingSummary = adminOnly
             : undefined,
         )
         .groupBy(billingEvents.resellerId),
+      db
+        .select({
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          usernameSuffix: resellerProfiles.usernameSuffix,
+          pricePerGbToman: resellerProfiles.pricePerGbToman,
+          status: resellerProfiles.status,
+        })
+        .from(resellerProfiles)
+        .innerJoin(user, eq(user.id, resellerProfiles.userId))
+        .orderBy(asc(user.name)),
+      chartTotals(input?.resellerId, input?.dayStarts),
+      includeEvents
+        ? eventPage(
+            input?.resellerId,
+            input?.page ?? 1,
+            input?.status ?? 'all',
+            input?.q,
+          )
+        : Promise.resolve({
+            events: [] as ReturnType<typeof mapEvent>[],
+            pageCount: 0,
+            totalCount: 0,
+            page: 1,
+          }),
     ])
 
-    const resellers = await db
-      .select({
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        usernameSuffix: resellerProfiles.usernameSuffix,
-        pricePerGbToman: resellerProfiles.pricePerGbToman,
-        status: resellerProfiles.status,
-      })
-      .from(resellerProfiles)
-      .innerJoin(user, eq(user.id, resellerProfiles.userId))
-
     const resellerMap = new Map(resellers.map((r) => [r.id, r]))
-
-    return {
-      summary: summary(totalRows[0]),
-      charts: await chartTotals(input?.resellerId, input?.dayStarts),
-      byReseller: byReseller.map((item) => ({
+    const mappedByReseller = byReseller
+      .map((item) => ({
         ...summary(item),
         resellerId: item.resellerId,
         reseller: resellerMap.get(item.resellerId) ?? null,
-      })),
-      ...(await eventPage(
-        input?.resellerId,
-        input?.page ?? 1,
-        input?.status ?? 'all',
-      )),
+      }))
+      .sort(
+        (a, b) =>
+          b.outstandingToman - a.outstandingToman ||
+          b.totalToman - a.totalToman,
+      )
+
+    return {
+      summary: combineSummaries(mappedByReseller),
+      charts,
+      byReseller: mappedByReseller,
+      ...paged,
       resellers,
     }
   })

@@ -1,5 +1,5 @@
 import { ORPCError, call } from '@orpc/server'
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import * as z from 'zod'
 
@@ -13,6 +13,7 @@ import { resumeReseller, suspendReseller } from '#/lib/reseller-suspension'
 import { getSetting, setSetting } from '#/lib/settings'
 import { gbToBytes, MIN_DATA_LIMIT_GB } from '#/lib/vpn-plans'
 import {
+  escapeLike,
   labelCondition,
   normalizeLabels,
   parseLabels,
@@ -154,6 +155,7 @@ export const exportUsers = authed
         resellerId: z.string().optional(),
         view: z.enum(['expiring', 'high_usage', 'unpaid']).optional(),
         label: z.string().max(30).optional(),
+        q: z.string().trim().max(100).optional(),
         status: z
           .enum(['active', 'disabled', 'limited', 'expired', 'on_hold'])
           .optional(),
@@ -167,6 +169,18 @@ export const exportUsers = authed
     if (input.status) conditions.push(eq(vpnUsers.status, input.status))
     if (input.view) conditions.push(viewCondition(input.view))
     if (input.label) conditions.push(labelCondition(input.label))
+    const q = input.q?.trim()
+    if (q) {
+      const pattern = `%${escapeLike(q)}%`
+      conditions.push(
+        or(
+          sql`${vpnUsers.marzbanUsername} LIKE ${pattern} ESCAPE '\\'`,
+          sql`${vpnUsers.note} LIKE ${pattern} ESCAPE '\\'`,
+          sql`${vpnUsers.contactPhone} LIKE ${pattern} ESCAPE '\\'`,
+          sql`${vpnUsers.contactTelegram} LIKE ${pattern} ESCAPE '\\'`,
+        )!,
+      )
+    }
 
     const rows = await db
       .select()

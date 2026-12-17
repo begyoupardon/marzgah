@@ -1,5 +1,5 @@
 import { useI18n } from '#/components/locale-provider'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createFileRoute,
   redirect,
@@ -7,6 +7,7 @@ import {
   useRouter,
 } from '@tanstack/react-router'
 import { useState } from 'react'
+import * as z from 'zod'
 
 import { AuthShell } from '#/components/auth-shell'
 import { Button } from '#/components/ui/button'
@@ -26,10 +27,22 @@ import { getErrorMessage } from '#/lib/errors'
 import { getAppSession } from '#/lib/session'
 import { toastError, toastSuccess } from '#/lib/toast'
 
+const loginSearchSchema = z.object({
+  redirect: z
+    .string()
+    .refine((v) => v.startsWith('/') && !v.startsWith('//'))
+    .optional()
+    .catch(undefined),
+})
+
 export const Route = createFileRoute('/login')({
-  beforeLoad: async () => {
+  validateSearch: loginSearchSchema,
+  beforeLoad: async ({ search }) => {
     const session = await getAppSession()
     if (session?.user) {
+      if (search.redirect) {
+        throw redirect({ href: search.redirect } as never)
+      }
       throw redirect({ to: '/dashboard' })
     }
   },
@@ -39,10 +52,15 @@ export const Route = createFileRoute('/login')({
 function LoginPage() {
   const { t } = useI18n()
 
+  const search = Route.useSearch()
   const navigate = useNavigate()
   const router = useRouter()
   const finishSignIn = async () => {
     await router.invalidate()
+    if (search.redirect) {
+      window.location.assign(search.redirect)
+      return
+    }
     await navigate({ to: '/dashboard' })
   }
   const bootstrapQuery = useQuery({
@@ -74,15 +92,15 @@ function LoginPage() {
     return (
       <BootstrapForm
         bootstrapEmail={bootstrapQuery.data.bootstrapEmail}
-        onDone={() => void finishSignIn()}
+        onDone={finishSignIn}
       />
     )
   }
 
-  return <SignInForm onDone={() => void finishSignIn()} />
+  return <SignInForm onDone={finishSignIn} />
 }
 
-function SignInForm({ onDone }: { onDone: () => void }) {
+function SignInForm({ onDone }: { onDone: () => Promise<void> }) {
   const { t } = useI18n()
 
   const [email, setEmail] = useState('')
@@ -106,7 +124,7 @@ function SignInForm({ onDone }: { onDone: () => void }) {
         return
       }
       toastSuccess(t('ورود موفق'))
-      onDone()
+      await onDone()
     } catch (err) {
       const message = t(getErrorMessage(err, 'ورود ناموفق بود'))
       setError(message)
@@ -171,9 +189,10 @@ function BootstrapForm({
   onDone,
 }: {
   bootstrapEmail: string | null
-  onDone: () => void
+  onDone: () => Promise<void>
 }) {
   const { t } = useI18n()
+  const queryClient = useQueryClient()
 
   const [name, setName] = useState(t('مدیر'))
   const [email, setEmail] = useState(bootstrapEmail ?? '')
@@ -192,6 +211,7 @@ function BootstrapForm({
         password,
       })
       if (result.error) {
+        await queryClient.invalidateQueries({ queryKey: ['needs-bootstrap'] })
         const message = t(
           getErrorMessage(result.error, 'مدیر ساخته شد اما ورود ناموفق بود'),
         )
@@ -200,7 +220,7 @@ function BootstrapForm({
         return
       }
       toastSuccess(t('مدیر ایجاد شد'))
-      onDone()
+      await onDone()
     } catch (err) {
       const message = t(getErrorMessage(err, 'راه‌اندازی ناموفق بود'))
       setError(message)

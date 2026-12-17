@@ -12,6 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from '#/components/ui/card'
+import { Skeleton } from '#/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -49,8 +50,8 @@ function WalletPage() {
             {t('مشاهده موجودی، بدهی‌های باز و گردش حساب کیف پول')}
           </p>
         </div>
-        <Button variant="outline" render={<Link to="/sales" />}>
-          <ReceiptIcon /> {t('تسویه و اعلام پرداخت')}
+        <Button variant="outline" nativeButton={false} render={<Link to="/sales" />}>
+          <ReceiptIcon aria-hidden="true" /> {t('تسویه و اعلام پرداخت')}
         </Button>
       </div>
 
@@ -136,31 +137,43 @@ function WalletPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(wallet?.entries ?? []).map((e) => (
-                <TableRow key={e.id}>
-                  <TableCell>{formatDate(e.createdAt)}</TableCell>
-                  <TableCell className="max-w-xs truncate">
-                    {e.reason}
-                  </TableCell>
-                  <TableCell
-                    className={`${e.type === 'credit' ? 'text-emerald-600' : 'text-destructive'}`}
-                    dir="ltr"
-                  >
-                    {e.type === 'credit' ? '+' : '−'}
-                    {e.amountToman.toLocaleString(numberLocale)}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {wallet?.entries.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={3}
-                    className="py-8 text-center text-muted-foreground"
-                  >
-                    {t('تراکنشی وجود ندارد')}
-                  </TableCell>
-                </TableRow>
-              ) : null}
+              {walletQuery.isLoading ? (
+                Array.from({ length: 4 }).map((_, idx) => (
+                  <TableRow key={idx}>
+                    <TableCell colSpan={3}>
+                      <Skeleton className="h-7 w-full" />
+                    </TableCell>
+                  </TableRow>
+                ))
+              ) : (
+                <>
+                  {(wallet?.entries ?? []).map((e) => (
+                    <TableRow key={e.id}>
+                      <TableCell>{formatDate(e.createdAt)}</TableCell>
+                      <TableCell className="max-w-xs truncate">
+                        {e.reason}
+                      </TableCell>
+                      <TableCell
+                        className={`tabular-nums ${e.type === 'credit' ? 'text-emerald-600' : 'text-destructive'}`}
+                        dir="ltr"
+                      >
+                        {e.type === 'credit' ? '+' : '−'}
+                        {e.amountToman.toLocaleString(numberLocale)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {!walletQuery.error && wallet?.entries.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={3}
+                        className="py-8 text-center text-muted-foreground"
+                      >
+                        {t('تراکنشی وجود ندارد')}
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                </>
+              )}
             </TableBody>
           </Table>
         </div>

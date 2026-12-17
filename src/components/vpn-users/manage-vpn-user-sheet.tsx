@@ -24,6 +24,7 @@ import {
 } from '#/components/vpn-users/plan-fields'
 import { ResponsiveFormShell } from '#/components/vpn-users/responsive-form-shell'
 import { SubscriptionShareDialog } from '#/components/vpn-users/subscription-share-dialog'
+import { amountToman, billingGbFromBytes } from '#/lib/billing'
 import { getErrorMessage } from '#/lib/errors'
 import { statusColor, statusLabel } from '#/lib/format'
 import { toastError, toastSuccess } from '#/lib/toast'
@@ -67,6 +68,7 @@ export function ManageVpnUserSheet({
   onOpenChange,
   pricePerGbToman,
   allowUnlimitedExpire = false,
+  isAdmin: isAdminProp,
   onSuccess,
 }: {
   user: ManageVpnUser | null
@@ -74,11 +76,15 @@ export function ManageVpnUserSheet({
   onOpenChange: (open: boolean) => void
   pricePerGbToman?: number | null
   allowUnlimitedExpire?: boolean
+  isAdmin?: boolean
   onSuccess: () => void | Promise<unknown>
 }) {
-  const { t, formatBytes, formatDate, formatToman } = useI18n()
-  const me = useQuery(orpc.me.queryOptions())
-  const isAdmin = me.data?.user.role === 'admin'
+  const { t, formatBytes, formatDate, formatToman, numberLocale } = useI18n()
+  const me = useQuery({
+    ...orpc.me.queryOptions(),
+    enabled: isAdminProp === undefined && open,
+  })
+  const isAdmin = isAdminProp ?? me.data?.user.role === 'admin'
 
   const [mode, setMode] = useState<ManageMode>('renew')
   const [shareOpen, setShareOpen] = useState(false)
@@ -153,15 +159,15 @@ export function ManageVpnUserSheet({
     : [...DURATION_DAYS]
 
   const renewPreview = useMemo(
-    () => renewExpireAt(user?.expireAt, renewDuration || 30),
-    [user?.expireAt, renewDuration],
+    () => (open ? renewExpireAt(user?.expireAt, renewDuration ?? 30) : null),
+    [open, user?.expireAt, renewDuration],
   )
 
   const renewPrice =
     pricePerGbToman != null &&
     typeof renewGb === 'number' &&
-    !Number.isNaN(renewGb)
-      ? renewGb * pricePerGbToman
+    Number.isFinite(renewGb)
+      ? amountToman(billingGbFromBytes(gbToBytes(renewGb)), pricePerGbToman)
       : null
 
   const pending = editMutation.isPending || renewMutation.isPending
@@ -246,7 +252,9 @@ export function ManageVpnUserSheet({
               <div className="mt-2 grid grid-cols-1 gap-1.5 text-xs text-muted-foreground sm:grid-cols-2">
                 <p>
                   {t('مصرف:')} {formatBytes(user.usedTrafficBytes)} /{' '}
-                  {formatBytes(user.dataLimitBytes)}
+                  {formatBytes(
+                    user.dataLimitBytes === 0 ? null : user.dataLimitBytes,
+                  )}
                 </p>
                 <p>
                   {t('انقضا:')}{' '}
@@ -455,7 +463,10 @@ export function ManageVpnUserSheet({
                       typeof renewGb === 'number' &&
                       Number.isFinite(renewGb) ? (
                         <p>
-                          {t('سقف جدید:')} {renewGb} GB
+                          {t('سقف جدید:')}{' '}
+                          {t('{0} گیگابایت', {
+                            '0': renewGb.toLocaleString(numberLocale),
+                          })}
                         </p>
                       ) : null}
                       <p className="text-muted-foreground">
@@ -479,7 +490,7 @@ export function ManageVpnUserSheet({
                       control={renewForm.control}
                       name="additionalDataLimitGb"
                       id={`${RENEW_FORM_ID}-data-limit`}
-                      label="حجم اضافه‌شونده (گیگابایت)"
+                      label="حجم جدید (گیگابایت)"
                       description="این مقدار سقف جدید می‌شود و فقط همین مقدار صورتحساب می‌شود. حداقل ۰٫۱ گیگابایت."
                     />
 

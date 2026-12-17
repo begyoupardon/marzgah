@@ -40,6 +40,8 @@ it('keeps full ledger totals while paging and filtering event rows', async () =>
     summary: { totalToman: number; settledToman: number; eventCount: number }
     events: unknown[]
     pageCount: number
+    totalCount: number
+    page: number
     charts: { daily: number[]; byType: { create: number } }
   }
   expect(first.summary).toMatchObject({
@@ -49,6 +51,8 @@ it('keeps full ledger totals while paging and filtering event rows', async () =>
   })
   expect(first.events).toHaveLength(50)
   expect(first.pageCount).toBe(2)
+  expect(first.totalCount).toBe(51)
+  expect(first.page).toBe(1)
   expect(first.charts.daily.reduce((sum, amount) => sum + amount, 0)).toBe(
     51_000,
   )
@@ -57,8 +61,9 @@ it('keeps full ledger totals while paging and filtering event rows', async () =>
     billing.myBillingSummary,
     { page: 2, status: 'all' },
     seller.id,
-  )) as { events: unknown[] }
+  )) as { events: unknown[]; page: number }
   expect(second.events).toHaveLength(1)
+  expect(second.page).toBe(2)
   const filtered = (await callAs(
     billing.adminBillingSummary,
     { status: 'settled' },
@@ -67,8 +72,38 @@ it('keeps full ledger totals while paging and filtering event rows', async () =>
     summary: { totalToman: number }
     events: unknown[]
     pageCount: number
+    totalCount: number
   }
   expect(filtered.summary.totalToman).toBe(51_000)
   expect(filtered.events).toHaveLength(1)
   expect(filtered.pageCount).toBe(1)
+  expect(filtered.totalCount).toBe(1)
+
+  const chartOnly = (await callAs(
+    billing.adminBillingSummary,
+    {
+      includeEvents: false,
+      dayStarts: localDayStarts(7),
+      q: vpnUser.marzbanUsername.slice(0, 4),
+    },
+    admin.id,
+  )) as {
+    summary: { totalToman: number }
+    events: unknown[]
+    totalCount: number
+    charts: { daily: number[] }
+  }
+  expect(chartOnly.summary.totalToman).toBe(51_000)
+  expect(chartOnly.events).toHaveLength(0)
+  expect(chartOnly.totalCount).toBe(0)
+  expect(chartOnly.charts.daily).toHaveLength(7)
+
+  const noMatch = (await callAs(
+    billing.myBillingSummary,
+    { q: 'no_such_user_xyz', page: 5 },
+    seller.id,
+  )) as { events: unknown[]; totalCount: number; page: number }
+  expect(noMatch.events).toHaveLength(0)
+  expect(noMatch.totalCount).toBe(0)
+  expect(noMatch.page).toBe(1)
 })

@@ -1502,6 +1502,12 @@
       "pageCount": {
         "type": "number"
       },
+      "totalCount": {
+        "type": "number"
+      },
+      "page": {
+        "type": "number"
+      },
       "summary": {
         "type": "object",
         "properties": {
@@ -1568,7 +1574,14 @@
         ]
       }
     },
-    "required": ["events", "pageCount", "summary", "charts"]
+    "required": [
+      "events",
+      "pageCount",
+      "totalCount",
+      "page",
+      "summary",
+      "charts"
+    ]
   },
   "billing.adminBillingSummary": {
     "type": "object",
@@ -1728,6 +1741,12 @@
       "pageCount": {
         "type": "number"
       },
+      "totalCount": {
+        "type": "number"
+      },
+      "page": {
+        "type": "number"
+      },
       "summary": {
         "type": "object",
         "properties": {
@@ -1876,6 +1895,8 @@
       "resellers",
       "events",
       "pageCount",
+      "totalCount",
+      "page",
       "summary",
       "charts",
       "byReseller"

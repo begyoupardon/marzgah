@@ -89,12 +89,17 @@ function AdminHealthPage() {
               <ActivityIcon className="size-4" />
               {t('اتصال سرویس VPN')}
             </CardTitle>
-            <CardDescription dir="ltr" className="font-mono text-xs">
-              {data?.baseUrl || t('MARZBAN_BASE_URL تنظیم نشده')}
+            <CardDescription dir="ltr" className="font-mono text-xs rtl:text-right">
+              {healthQuery.isLoading && !data
+                ? t('در حال بررسی…')
+                : healthQuery.error && !data
+                  ? t('خطا در دریافت وضعیت')
+                  : data?.baseUrl || t('MARZBAN_BASE_URL تنظیم نشده')}
             </CardDescription>
           </div>
           <StatusBadge
             loading={healthQuery.isLoading || healthQuery.isFetching}
+            error={Boolean(healthQuery.error)}
             ok={ok}
             configured={data?.configured}
           />
@@ -148,11 +153,19 @@ function AdminHealthPage() {
             />
             <Stat
               label={t('پهنای باند ورودی')}
-              value={formatBytes(data?.stats?.incomingBandwidth)}
+              value={
+                data?.stats?.incomingBandwidth != null
+                  ? formatBytes(data.stats.incomingBandwidth)
+                  : '—'
+              }
             />
             <Stat
               label={t('پهنای باند خروجی')}
-              value={formatBytes(data?.stats?.outgoingBandwidth)}
+              value={
+                data?.stats?.outgoingBandwidth != null
+                  ? formatBytes(data.stats.outgoingBandwidth)
+                  : '—'
+              }
             />
             <Stat
               label={t('آخرین بررسی')}
@@ -169,10 +182,12 @@ function AdminHealthPage() {
 
 function StatusBadge({
   loading,
+  error,
   ok,
   configured,
 }: {
   loading: boolean
+  error?: boolean
   ok: boolean
   configured?: boolean
 }) {
@@ -182,6 +197,14 @@ function StatusBadge({
     return (
       <span className="inline-flex rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
         {t('در حال بررسی…')}
+      </span>
+    )
+  }
+
+  if (error) {
+    return (
+      <span className="inline-flex rounded-full bg-destructive/15 px-2.5 py-1 text-xs font-medium text-destructive">
+        {t('خطا')}
       </span>
     )
   }
@@ -273,16 +296,27 @@ function AnnouncementEditor() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        {query.error ? (
+          <QueryErrorState
+            error={query.error}
+            onRetry={() => void query.refetch()}
+            compact
+          />
+        ) : null}
         <Textarea
           rows={3}
           dir="auto"
           maxLength={500}
+          aria-label={t('متن اطلاعیه')}
+          placeholder={t('متن اطلاعیه را بنویسید…')}
+          disabled={query.isPending || query.isError || save.isPending}
           value={value.text}
           onChange={(e) => setDraft({ ...value, text: e.target.value })}
         />
         <div className="flex flex-wrap items-center gap-4 text-sm">
           <label className="flex items-center gap-2">
             <Switch
+              disabled={query.isPending || query.isError || save.isPending}
               checked={value.active}
               onCheckedChange={(v) => setDraft({ ...value, active: v })}
             />{' '}
@@ -290,6 +324,7 @@ function AnnouncementEditor() {
           </label>
           <label className="flex items-center gap-2">
             <Switch
+              disabled={query.isPending || query.isError || save.isPending}
               checked={value.level === 'warning'}
               onCheckedChange={(v) =>
                 setDraft({ ...value, level: v ? 'warning' : 'info' })
@@ -299,10 +334,12 @@ function AnnouncementEditor() {
           </label>
           <Button
             className="ms-auto"
-            disabled={save.isPending || draft === null}
+            disabled={
+              query.isPending || query.isError || save.isPending || draft === null
+            }
             onClick={() => save.mutate()}
           >
-            {t('ذخیره')}
+            {save.isPending ? t('در حال ذخیره…') : t('ذخیره')}
           </Button>
         </div>
       </CardContent>

@@ -1,3 +1,4 @@
+import { getErrorMessage } from '#/lib/errors'
 import type { Translator } from '#/lib/i18n/core'
 const messages: Record<string, string> = {
   'Select at least one host for the system default':
@@ -47,4 +48,26 @@ export function accessMessage(message: string, t: Translator): string {
       0: message.slice(prefix.length),
     })
   return t(messages[message] ?? message)
+}
+
+export function accessErrorMessage(error: unknown, t: Translator): string {
+  const raw =
+    typeof error === 'string'
+      ? error
+      : error instanceof Error
+        ? error.message
+        : error &&
+            typeof error === 'object' &&
+            'message' in error &&
+            typeof error.message === 'string'
+          ? error.message
+          : ''
+  if (
+    raw &&
+    (raw.startsWith('Policy would remove all access from ') ||
+      Object.hasOwn(messages, raw))
+  ) {
+    return accessMessage(raw, t)
+  }
+  return t(getErrorMessage(error))
 }

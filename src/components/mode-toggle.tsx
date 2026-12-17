@@ -33,7 +33,7 @@ export function ThemeToggle({
   className?: string
   collapsed?: boolean
 }) {
-  const { t } = useI18n()
+  const { t, direction } = useI18n()
 
   const { theme, setTheme } = useTheme()
 
@@ -64,7 +64,7 @@ export function ThemeToggle({
             </button>
           }
         />
-        <TooltipContent side="left">
+        <TooltipContent side={direction === 'rtl' ? 'left' : 'right'}>
           {t('تم: {0}', { '0': t(current.label) })}
         </TooltipContent>
       </Tooltip>

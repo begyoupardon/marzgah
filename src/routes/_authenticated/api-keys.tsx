@@ -131,8 +131,8 @@ function ApiKeysPage() {
         </CardContent>
       </Card>
       {secret && (
-        <Card className="border-primary/50" role="status">
-          <CardHeader>
+        <Card className="border-primary/50">
+          <CardHeader role="status">
             <CardTitle>{t('کلید جدید شما')}</CardTitle>
             <CardDescription>
               {t('این کلید پس از بستن این بخش دوباره قابل مشاهده نیست.')}
@@ -145,10 +145,11 @@ function ApiKeysPage() {
                 dir="ltr"
                 aria-label={t('کلید جدید شما')}
                 value={secret}
+                onFocus={(e) => e.currentTarget.select()}
                 className="min-w-0 flex-1 font-mono"
               />
               <Button variant="outline" onClick={() => void copy(secret)}>
-                <CopyIcon />
+                <CopyIcon aria-hidden="true" />
                 {t('کپی کلید')}
               </Button>
             </div>
@@ -266,16 +267,24 @@ function ApiKeysPage() {
       <AlertDialog
         open={revokeId !== null}
         onOpenChange={(open) => {
-          if (!open) setRevokeId(null)
+          if (!open && !revoke.isPending) setRevokeId(null)
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t('لغو کلید API')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t(
-                'عامل‌هایی که از این کلید استفاده می‌کنند فوراً دسترسی خود را از دست می‌دهند.',
-              )}
+              {(() => {
+                const targetKey = keys.data?.find((k) => k.id === revokeId)
+                return targetKey
+                  ? t(
+                      'کلید «{0}» لغو می‌شود و عامل‌هایی که از آن استفاده می‌کنند فوراً دسترسی خود را از دست می‌دهند.',
+                      { '0': targetKey.name },
+                    )
+                  : t(
+                      'عامل‌هایی که از این کلید استفاده می‌کنند فوراً دسترسی خود را از دست می‌دهند.',
+                    )
+              })()}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -283,12 +292,13 @@ function ApiKeysPage() {
               {t('انصراف')}
             </AlertDialogCancel>
             <AlertDialogAction
+              variant="destructive"
               disabled={revoke.isPending}
               onClick={() => {
                 if (revokeId) revoke.mutate(revokeId)
               }}
             >
-              {t('لغو کلید')}
+              {revoke.isPending ? t('در حال لغو…') : t('لغو کلید')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

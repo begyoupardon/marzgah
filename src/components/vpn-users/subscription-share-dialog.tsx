@@ -3,7 +3,13 @@ import { useEffect, useMemo, useState } from 'react'
 import QRCode from 'qrcode'
 import { CopyIcon, DownloadIcon, Share2Icon } from 'lucide-react'
 import { Button } from '#/components/ui/button'
-import { Dialog, DialogContent } from '#/components/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '#/components/ui/dialog'
 import { toast } from '#/components/ui/toast'
 
 export type SubscriptionShareTarget = {
@@ -23,6 +29,8 @@ export function SubscriptionShareDialog({
   const { t } = useI18n()
 
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
+  const [qrError, setQrError] = useState(false)
+  const [qrAttempt, setQrAttempt] = useState(0)
   const [canNativeShare, setCanNativeShare] = useState(false)
   const url = target?.subscriptionUrl ?? ''
   const username = target?.username ?? ''
@@ -33,7 +41,7 @@ export function SubscriptionShareDialog({
 
   const shareCaption = useMemo(() => {
     return [t('کاربر: {0}', { '0': username })].filter(Boolean).join('\n')
-  }, [username])
+  }, [t, username])
 
   const shareTextWithLink = useMemo(() => {
     if (!url) return shareCaption
@@ -43,9 +51,12 @@ export function SubscriptionShareDialog({
   useEffect(() => {
     if (!open || !url) {
       setQrDataUrl(null)
+      setQrError(false)
       return
     }
     let cancelled = false
+    setQrDataUrl(null)
+    setQrError(false)
     void QRCode.toDataURL(url, {
       width: 512,
       margin: 2,
@@ -57,6 +68,7 @@ export function SubscriptionShareDialog({
       () => {
         if (!cancelled) {
           setQrDataUrl(null)
+          setQrError(true)
           toast.add({ type: 'error', title: t('ساخت QR انجام نشد') })
         }
       },
@@ -64,7 +76,7 @@ export function SubscriptionShareDialog({
     return () => {
       cancelled = true
     }
-  }, [open, url])
+  }, [open, url, qrAttempt, t])
 
   async function copyLink() {
     try {
@@ -119,12 +131,12 @@ export function SubscriptionShareDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[min(92dvh,36rem)] w-full max-w-md flex-col gap-0 overflow-hidden p-0 sm:max-w-md">
-        {/* <DialogHeader className="shrink-0 gap-1 border-b px-4 py-4 pe-12 text-start">
+        <DialogHeader className="shrink-0 gap-1 border-b px-4 py-4 pe-12 text-start">
           <DialogTitle>{t('اشتراک و QR')}</DialogTitle>
           <DialogDescription>
             {t('لینک و کد QR را کپی کنید یا در تلگرام و واتساپ بفرستید')}
           </DialogDescription>
-        </DialogHeader> */}
+        </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
           <div className="flex flex-col items-center gap-4">
@@ -132,11 +144,23 @@ export function SubscriptionShareDialog({
               {qrDataUrl ? (
                 <img
                   src={qrDataUrl}
-                  alt="Subscription QR"
+                  alt={t('کد QR اشتراک')}
                   className="size-44 sm:size-52"
                   width={208}
                   height={208}
                 />
+              ) : qrError ? (
+                <div className="flex size-44 flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground sm:size-52">
+                  <span>{t('ساخت QR انجام نشد')}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setQrAttempt((n) => n + 1)}
+                  >
+                    {t('تلاش مجدد')}
+                  </Button>
+                </div>
               ) : (
                 <div className="flex size-44 items-center justify-center text-sm text-muted-foreground sm:size-52">
                   {t('در حال ساخت QR…')}
@@ -146,7 +170,10 @@ export function SubscriptionShareDialog({
 
             <div className="w-full space-y-1.5">
               <p className="text-xs text-muted-foreground">{t('کاربر')}</p>
-              <p className="truncate font-mono text-sm font-medium" dir="ltr">
+              <p
+                className="w-fit max-w-full truncate font-mono text-sm font-medium rtl:text-right"
+                dir="ltr"
+              >
                 {username}
               </p>
             </div>

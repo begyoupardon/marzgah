@@ -33,6 +33,12 @@ const KNOWN_MESSAGES: Record<string, string> = {
   'Internal Server Error': 'خطای داخلی سرور رخ داد',
 }
 
+import {
+  deLocalizePath,
+  extractLocaleFromPath,
+  localizePath,
+} from '#/lib/i18n/core'
+
 const DEFAULT_MESSAGE = 'خطایی رخ داد. لطفاً دوباره تلاش کنید'
 
 function hasPersian(text: string) {
@@ -134,10 +140,18 @@ export function getErrorMessage(
 export function redirectToLoginIfUnauthorized(error: unknown) {
   if (!isUnauthorizedError(error)) return false
   if (typeof window === 'undefined') return false
+  const locale =
+    extractLocaleFromPath(window.location.pathname) ??
+    (document.documentElement.lang === 'en' ? 'en' : 'fa')
+  const loginPath = localizePath('/login', locale)
+  if (deLocalizePath(window.location.pathname) === '/login') {
+    window.location.assign(loginPath)
+    return true
+  }
   const next = `${window.location.pathname}${window.location.search}`
   const params = new URLSearchParams()
-  if (next && next !== '/login') params.set('redirect', next)
+  if (next) params.set('redirect', next)
   const qs = params.toString()
-  window.location.assign(qs ? `/login?${qs}` : '/login')
+  window.location.assign(qs ? `${loginPath}?${qs}` : loginPath)
   return true
 }

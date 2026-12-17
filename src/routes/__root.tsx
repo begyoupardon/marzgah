@@ -5,6 +5,7 @@ import {
 } from '@tanstack/react-router'
 import { LocaleProvider } from '#/components/locale-provider'
 import { getRequestLocale } from '#/lib/i18n/request'
+import { resolveClientLocale } from '#/lib/i18n/routing'
 import { directionFor, createTranslator } from '#/lib/i18n/core'
 import appCss from '../styles.css?url'
 import type { QueryClient } from '@tanstack/react-query'
@@ -16,7 +17,12 @@ interface MyRouterContext {
 }
 
 export const Route = createRootRouteWithContext<MyRouterContext>()({
-  beforeLoad: async () => ({ locale: await getRequestLocale() }),
+  beforeLoad: async () => ({
+    locale:
+      typeof window !== 'undefined'
+        ? resolveClientLocale()
+        : await getRequestLocale(),
+  }),
   head: ({ match }) => ({
     meta: [
       { name: 'theme-color', content: '#fbf9f5' },

@@ -90,7 +90,11 @@ export type Translator = {
 // Some validation errors arrive already formatted by the server. Recognize only
 // explicit catalog templates, without translating arbitrary user-supplied text.
 const patterns = Object.entries(english)
-  .filter(([key]) => /\{\w+\}/.test(key))
+  .filter(([key]) => {
+    if (!/\{\w+\}/.test(key)) return false
+    const staticText = key.replace(/\{\w+\}/g, '').trim()
+    return staticText.length >= 4
+  })
   .map(([key, value]) => {
     const names: string[] = []
     const escaped = key

@@ -1,6 +1,28 @@
 import { localeTag } from '#/lib/i18n/core'
 import type { Locale } from '#/lib/i18n/core'
 
+const PERSIAN_ZERO = 0x06f0
+const ARABIC_ZERO = 0x0660
+
+export function toAsciiDigits(value: string): string {
+  return value.replace(/[۰-۹٠-٩]/g, (ch) => {
+    const code = ch.charCodeAt(0)
+    if (code >= PERSIAN_ZERO && code <= PERSIAN_ZERO + 9) {
+      return String(code - PERSIAN_ZERO)
+    }
+    return String(code - ARABIC_ZERO)
+  })
+}
+
+export function parseNonNegativeInt(value: string): number | null {
+  const normalized = toAsciiDigits(value)
+    .trim()
+    .replace(/[\s,_،٬]+/g, '')
+  if (!normalized || /[^0-9]/.test(normalized)) return null
+  const num = Number(normalized)
+  return Number.isSafeInteger(num) ? num : null
+}
+
 export function formatBytes(
   bytes: number | null | undefined,
   locale: Locale = 'fa',

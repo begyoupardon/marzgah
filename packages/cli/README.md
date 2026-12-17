@@ -2,7 +2,7 @@
 
 Set up and administer a self-hosted Marzgah VPN reseller panel. Requires **Bun 1.4.4 or newer**; npm distributes this package, but the executable runs on Bun.
 
-Version **0.7.1** improves new VPN config provisioning by reapplying the account in Marzban without rotating the subscription link. It uses the same database migrations as 0.7.0.
+Version **0.7.1** improves new VPN config provisioning by reapplying the account in Marzban without rotating the subscription link, redesigns the sales analytics and debt settlement pages, optimizes billing/dashboard/wallet queries, and fixes UI/UX, RTL, i18n, and reseller-balance bugs across the panel. It uses the same database migrations as 0.7.0.
 
 Version **0.7.0** added individual host selection, linked shared templates, admin-managed reseller host assignments, and **Required for everyone** for existing and future users. API, Telegram, and webhook reconciliation share the same access rules. Migrations through `0021` and `docs/connection-access.md` ship with this release. All host settings are administrator-only. Individual hosts sharing an inbound can be selected separately for subscription output. Existing users must import the new panel subscription link to receive filtered configs. Upgrading alone preserves existing access.
 

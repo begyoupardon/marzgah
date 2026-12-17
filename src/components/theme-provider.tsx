@@ -55,12 +55,16 @@ export function ThemeProvider({
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
-    const stored = localStorage.getItem(storageKey)
-    setThemeState(
-      stored === 'light' || stored === 'dark' || stored === 'system'
-        ? stored
-        : defaultTheme,
-    )
+    try {
+      const stored = localStorage.getItem(storageKey)
+      setThemeState(
+        stored === 'light' || stored === 'dark' || stored === 'system'
+          ? stored
+          : defaultTheme,
+      )
+    } catch {
+      setThemeState(defaultTheme)
+    }
     setMounted(true)
   }, [defaultTheme, storageKey])
 
@@ -79,7 +83,11 @@ export function ThemeProvider({
   }, [theme, mounted])
 
   const setTheme = (next: Theme) => {
-    localStorage.setItem(storageKey, next)
+    try {
+      localStorage.setItem(storageKey, next)
+    } catch {
+      // Ignore storage access failures in restricted environments.
+    }
     setThemeState(next)
   }
 

@@ -29,8 +29,8 @@ import {
   SelectionCheckbox,
 } from '#/components/access/host-picker'
 import { AccessOperationPanel } from '#/components/access/access-operation'
-import { accessMessage } from '#/lib/access-messages'
-import { getErrorMessage } from '#/lib/errors'
+import { QueryErrorState } from '#/components/query-error-state'
+import { accessErrorMessage } from '#/lib/access-messages'
 import type { AccessPolicy } from '#/lib/access-policy'
 import { orpc } from '#/orpc/client'
 
@@ -76,10 +76,10 @@ function AccessAdminPage() {
     onSuccess: async (result) => {
       setOperationId(result.operationId)
       setReviewOpen(false)
-      setEditing(undefined)
       preview.reset()
       setKey(crypto.randomUUID())
       await policy.refetch()
+      setEditing(undefined)
       void operations.refetch()
     },
   })
@@ -210,7 +210,7 @@ function AccessAdminPage() {
           role="alert"
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"
         >
-          <p>{accessMessage(getErrorMessage(error), t)}</p>
+          <p>{accessErrorMessage(error, t)}</p>
           <Button
             type="button"
             variant="outline"
@@ -273,11 +273,13 @@ function AccessAdminPage() {
           </button>
         ))}
       </div>
-      {!draft || catalogQuery.isPending ? (
+      {(!draft || catalogQuery.isPending) &&
+      !policy.isError &&
+      !catalogQuery.isError ? (
         <p role="status" className="p-8 text-center">
           {t('در حال دریافت میزبان‌ها…')}
         </p>
-      ) : (
+      ) : !draft ? null : (
         <div
           role="tabpanel"
           id={`access-panel-${tab}`}
@@ -313,6 +315,7 @@ function AccessAdminPage() {
                 </label>
               </div>
               <HostPicker
+                key={scope}
                 label={
                   scope === 'approved'
                     ? t('میزبان‌های پیش‌فرض')
@@ -444,23 +447,25 @@ function AccessAdminPage() {
                           )
                         }
                         aria-label={t('حذف قالب')}
-                        onClick={() =>
+                        onClick={() => {
+                          if (bulkTemplate === template.id) setBulkTemplate('')
                           update({
                             ...draft,
                             templates: draft.templates.filter(
                               (item) => item.id !== template.id,
                             ),
                           })
-                        }
+                        }}
                       >
                         <Trash2Icon className="size-4" aria-hidden />
                       </Button>
                     </div>
                     <HostPicker
+                      key={template.id}
                       label={t('میزبان‌های قالب')}
                       catalog={catalog}
                       value={template.inbounds}
-                      disabled={busy}
+                      disabled={busy || !catalogQuery.data?.hostsAvailable}
                       onChange={(inbounds) =>
                         update({
                           ...draft,
@@ -659,20 +664,44 @@ function AccessAdminPage() {
                             </select>
                           </td>
                           <td className="px-3 py-3">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() =>
-                                setEditingReseller(
-                                  editingReseller === reseller.id
-                                    ? undefined
-                                    : reseller.id,
-                                )
-                              }
-                            >
-                              {t('انتخاب میزبان‌ها')}
-                            </Button>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                aria-expanded={editingReseller === reseller.id}
+                                onClick={() =>
+                                  setEditingReseller(
+                                    editingReseller === reseller.id
+                                      ? undefined
+                                      : reseller.id,
+                                  )
+                                }
+                              >
+                                {t('انتخاب میزبان‌ها')}
+                              </Button>
+                              {setting ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    if (editingReseller === reseller.id) {
+                                      setEditingReseller(undefined)
+                                    }
+                                    update({
+                                      ...draft,
+                                      resellers: draft.resellers.filter(
+                                        (r) => r.resellerId !== reseller.id,
+                                      ),
+                                    })
+                                  }}
+                                >
+                                  {t('پیش‌فرض سامانه')}
+                                </Button>
+                              ) : null}
+                            </div>
                           </td>
                         </tr>
                       )
@@ -711,15 +740,20 @@ function AccessAdminPage() {
                         </Button>
                       </div>
                       <HostPicker
+                        key={editingReseller}
                         label={t('میزبان‌های نماینده')}
                         catalog={catalog}
                         value={
                           selected?.inbounds ??
                           setting?.allowed ??
-                          draft.approved
+                          (!draft.hostDefaults
+                            ? draft.approved.filter(
+                                (i) => i.protocol === 'vless',
+                              )
+                            : draft.approved)
                         }
                         required={draft.required}
-                        disabled={busy}
+                        disabled={busy || !catalogQuery.data?.hostsAvailable}
                         onChange={(allowed) =>
                           update({
                             ...draft,
@@ -745,17 +779,34 @@ function AccessAdminPage() {
           {tab === 'activity' && (
             <section className="space-y-4">
               <h2 className="text-lg font-semibold">{t('عملیات اخیر')}</h2>
-              {operationId && <AccessOperationPanel id={operationId} admin />}
+              {operationId && (
+                <AccessOperationPanel key={operationId} id={operationId} admin />
+              )}
+              {operations.error ? (
+                <QueryErrorState
+                  error={operations.error}
+                  onRetry={() => void operations.refetch()}
+                  compact
+                />
+              ) : null}
+              {operations.isPending && !operations.data ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {t('در حال دریافت…')}
+                </p>
+              ) : null}
               {(operations.data ?? [])
                 .filter((op) => op.id !== operationId)
                 .map((op) => (
                   <OperationHistoryItem key={op.id} operation={op} />
                 ))}
-              {!operations.data?.length && !operationId && (
-                <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-                  {t('هنوز عملیاتی ثبت نشده است.')}
-                </p>
-              )}
+              {!operations.isPending &&
+                !operations.error &&
+                !operations.data?.length &&
+                !operationId && (
+                  <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+                    {t('هنوز عملیاتی ثبت نشده است.')}
+                  </p>
+                )}
             </section>
           )}
         </div>
@@ -790,7 +841,7 @@ function AccessAdminPage() {
       )}
       {operationId && tab !== 'activity' && (
         <div className="space-y-3">
-          <AccessOperationPanel id={operationId} admin />
+          <AccessOperationPanel key={operationId} id={operationId} admin />
           <Button
             type="button"
             variant="ghost"
@@ -798,11 +849,17 @@ function AccessAdminPage() {
             onClick={() => setTab('activity')}
           >
             {t('مشاهده همه فعالیت‌ها')}
-            <ArrowLeftIcon className="size-4 rtl:rotate-180" aria-hidden />
+            <ArrowLeftIcon className="size-4 ltr:rotate-180" aria-hidden />
           </Button>
         </div>
       )}
-      <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
+      <Dialog
+        open={reviewOpen}
+        onOpenChange={(next) => {
+          if (!next && save.isPending) return
+          setReviewOpen(next)
+        }}
+      >
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{t('بازبینی تغییرات میزبان')}</DialogTitle>
@@ -858,7 +915,7 @@ function AccessAdminPage() {
           )}
           {save.error && (
             <p role="alert" className="text-sm text-destructive">
-              {accessMessage(getErrorMessage(save.error), t)}
+              {accessErrorMessage(save.error, t)}
             </p>
           )}
           <DialogFooter>
